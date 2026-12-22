@@ -12,7 +12,12 @@ cartsRouter.get('/', async (req, res, next) => {
 
     const where: any = {};
     if (siteId) where.siteId = siteId;
-    if (status) where.status = status;
+    if (status === 'abandoned') {
+      // Include both 'abandoned' and 'recovering' so users see all unpaid dropped carts
+      where.status = { in: ['abandoned', 'recovering'] };
+    } else if (status) {
+      where.status = status;
+    }
     if (from || to) {
       where.createdAt = {};
       if (from) where.createdAt.gte = new Date(from);

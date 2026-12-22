@@ -234,6 +234,28 @@ export async function markOrderCompleted(
     });
   }
 
+  // Also stop pending reminders & close earlier duplicate unpaid carts for the same phone on this site
+  const recoveredPhones = new Set<string>(matchingCarts.map((c) => c.phone));
+  if (normalizedPhone) recoveredPhones.add(normalizedPhone);
+  const recoveredIds = matchingCarts.map((c) => c.id);
+
+  for (const phone of recoveredPhones) {
+    cancelledCount += await cancelPendingMessagesForPhone(
+      siteId,
+      phone,
+      'Customer completed a newer order'
+    );
+    await prisma.cart.updateMany({
+      where: {
+        siteId,
+        phone,
+        id: { notIn: recoveredIds },
+        status: { in: ['active', 'abandoned', 'recovering'] },
+      },
+      data: { status: 'lost' },
+    });
+  }
+
   await prisma.eventLog.create({
     data: {
       siteId,

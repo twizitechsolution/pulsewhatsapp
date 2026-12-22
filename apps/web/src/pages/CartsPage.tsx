@@ -15,10 +15,10 @@ const statusColors: Record<string, any> = {
 
 const statusTabs = [
   { id: '', label: 'All' },
-  { id: 'active', label: 'Active' },
-  { id: 'abandoned', label: 'Abandoned' },
-  { id: 'recovering', label: 'Recovering' },
-  { id: 'recovered', label: 'Recovered' },
+  { id: 'active', label: 'Active (Timer Running)' },
+  { id: 'abandoned', label: 'Abandoned / Unpaid' },
+  { id: 'recovering', label: 'Recovering (Msg Queued)' },
+  { id: 'recovered', label: 'Recovered (Paid)' },
   { id: 'opted_out', label: 'Opted Out' },
 ];
 

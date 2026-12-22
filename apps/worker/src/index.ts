@@ -61,12 +61,42 @@ const cartPullWorker = new Worker(
   { connection, concurrency: 2 }
 );
 
-// Periodic recovery sweeper: retries due pending/held messages and runs due pull syncs
+// Periodic recovery sweeper:
+// 1. Detects any overdue 'active' carts (safety net if a delayed BullMQ job was missed/dropped)
+// 2. Dispatches any due pending or held_disconnected scheduled messages
+// 3. Polls active pull-mode sites that are due
 async function runRecoverySweep() {
   try {
     const now = new Date();
 
-    // 1. Dispatch any due pending or held_disconnected messages
+    // 1. Sweep overdue active carts for every active site
+    const activeSites = await prisma.site.findMany({
+      where: { status: 'active' },
+      select: { id: true, abandonmentMinutes: true },
+    });
+
+    for (const site of activeSites) {
+      const cutoff = new Date(now.getTime() - Math.max(1, site.abandonmentMinutes) * 60 * 1000);
+      const overdueCarts = await prisma.cart.findMany({
+        where: {
+          siteId: site.id,
+          status: 'active',
+          whatsappConsent: true,
+          lastActivityAt: { lte: cutoff },
+        },
+        select: { id: true, recoveryVersion: true },
+        take: 25,
+        orderBy: { lastActivityAt: 'asc' },
+      });
+
+      for (const c of overdueCarts) {
+        await processCartAbandonment(site.id, c.id, c.recoveryVersion).catch((err) => {
+          logger.warn({ err: err?.message, cartId: c.id }, 'Sweep abandonment error');
+        });
+      }
+    }
+
+    // 2. Dispatch any due pending or held_disconnected messages
     const dueMessages = await prisma.scheduledMessage.findMany({
       where: {
         status: { in: ['pending', 'held_disconnected'] },
@@ -82,7 +112,7 @@ async function runRecoverySweep() {
       });
     }
 
-    // 2. Poll active pull-mode sites that are due
+    // 3. Poll active pull-mode sites that are due
     const pullSites = await prisma.site.findMany({
       where: { status: 'active', integrationMode: 'pull', pullApiUrl: { not: null } },
     });
@@ -100,7 +130,7 @@ async function runRecoverySweep() {
   }
 }
 
-const sweepTimer = setInterval(runRecoverySweep, 60_000);
+const sweepTimer = setInterval(runRecoverySweep, 30_000);
 runRecoverySweep();
 
 for (const w of [abandonmentWorker, messageSendWorker, cartPullWorker]) {

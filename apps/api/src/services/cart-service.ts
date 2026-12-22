@@ -170,7 +170,7 @@ export async function upsertCartEvent(
         { siteId, cartId: cart.id, recoveryVersion: cart.recoveryVersion },
         {
           delay: delayMs,
-          jobId: `abandon:${cart.id}:v${cart.recoveryVersion}`,
+          jobId: `abandon-${cart.id}-v${cart.recoveryVersion}`,
         }
       );
     } catch (err: any) {

@@ -63,16 +63,22 @@ export async function processCartAbandonment(
   }
 
   // Never create two active recoveries for the same phone on the same site
+  // (only skip if another recent recovering cart actually still has pending unsent messages)
+  const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
   const otherRecovering = await prisma.cart.findFirst({
     where: {
       siteId,
       phone: cart.phone,
       id: { not: cart.id },
-      status: { in: ['abandoned', 'recovering'] },
+      status: 'recovering',
+      lastActivityAt: { gte: sevenDaysAgo },
+      scheduledMessages: {
+        some: { status: { in: ['pending', 'held_disconnected', 'sending'] } },
+      },
     },
   });
   if (otherRecovering) {
-    return { skipped: true, reason: 'Another active recovery already exists for this phone' };
+    return { skipped: true, reason: `Another active recovery (${otherRecovering.externalCartId}) already has pending messages for this phone` };
   }
 
   const sequence = cart.site.sequences[0];
@@ -126,7 +132,7 @@ export async function processCartAbandonment(
         { scheduledMessageId: record.id },
         {
           delay: delayMs,
-          jobId: `msg:${record.id}`,
+          jobId: `msg-${record.id}`,
         }
       );
       await prisma.scheduledMessage.update({

@@ -1,14 +1,66 @@
 import { AnthropicClient } from './anthropic';
 import { GeminiClient } from './gemini';
+import { OpenAIClient } from './openai';
 import { detectHandoffRequest, detectOptOut, validateDiscountCap } from './guardrails';
 import { buildSystemPrompt, parseStructuredAIResponse } from './prompt';
 import type { AIContext, AIModelConfig, AIProviderClient, AIReplyResult } from './types';
 
 export function createAIProviderClient(config: AIModelConfig): AIProviderClient {
+  if (config.provider === 'openai') {
+    return new OpenAIClient(config.apiKey, config.model || 'gpt-4o-mini');
+  }
   if (config.provider === 'gemini') {
     return new GeminiClient(config.apiKey, config.model || 'gemini-2.0-flash');
   }
   return new AnthropicClient(config.apiKey, config.model || 'claude-3-5-haiku-latest');
+}
+
+/**
+ * Analyzes a raw pasted Knowledge Base document using the configured AI provider
+ * and extracts structured fields (brandVoice, productSummary, deliveryPolicy,
+ * returnPolicy, paymentPolicy, faqContent) automatically.
+ */
+export async function analyzeKnowledgeBaseWithAI(
+  rawDocument: string,
+  config: AIModelConfig
+): Promise<{
+  brandVoice: string;
+  productSummary: string;
+  deliveryPolicy: string;
+  returnPolicy: string;
+  paymentPolicy: string;
+  faqContent: string;
+}> {
+  if (!config.apiKey) {
+    throw new Error(
+      `AI API key missing for "${config.provider}". Configure it in Settings → AI & General first.`
+    );
+  }
+
+  const client = createAIProviderClient(config);
+  const systemPrompt = `You are a knowledge-base structuring assistant. Read the raw business document and extract accurate facts into STRICT JSON ONLY (no markdown fences, no commentary). Never invent facts not in the document. If a section is not covered in the document, leave it as a concise empty string "".
+
+Required JSON format:
+{
+  "brandVoice": "Tone, language (English/Hindi/Hinglish), persona, reply rules",
+  "productSummary": "Products, plans, prices, key rules & offers",
+  "deliveryPolicy": "Timelines, withdrawal/delivery windows, limits, SLA",
+  "returnPolicy": "Returns, refunds, exchange, pending/failed rules",
+  "paymentPolicy": "Accepted payment methods, deposit/recharge/fee rules",
+  "faqContent": "Key Q&A pairs and objection-handling answers"
+}`;
+
+  const result = await client.generateReply(systemPrompt, rawDocument.slice(0, 18000), []);
+  const cleaned = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  const parsed = JSON.parse(cleaned);
+  return {
+    brandVoice: String(parsed.brandVoice || ''),
+    productSummary: String(parsed.productSummary || ''),
+    deliveryPolicy: String(parsed.deliveryPolicy || ''),
+    returnPolicy: String(parsed.returnPolicy || ''),
+    paymentPolicy: String(parsed.paymentPolicy || ''),
+    faqContent: String(parsed.faqContent || ''),
+  };
 }
 
 /**
@@ -69,7 +121,11 @@ export async function generateAIConversationReply(
       confidence: 0,
       shouldHandoff: true,
       handoffReason: `AI API key missing for provider "${config.provider}". Set ${
-        config.provider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY'
+        config.provider === 'openai'
+          ? 'OPENAI_API_KEY'
+          : config.provider === 'gemini'
+            ? 'GEMINI_API_KEY'
+            : 'ANTHROPIC_API_KEY'
       } in .env or Admin Settings.`,
       handoffTriggerType: 'unknown_info',
       provider: config.provider,

@@ -34,6 +34,9 @@ settingsRouter.put('/', requireRole('admin'), async (req, res, next) => {
     if (data.estimatedCostCloudApi !== undefined) {
       updateData.estimatedCostCloudApi = data.estimatedCostCloudApi;
     }
+    if (data.openaiApiKey && data.openaiApiKey.trim()) {
+      updateData.openaiApiKeyEnc = encryptSecret(data.openaiApiKey.trim(), env.ENCRYPTION_KEY);
+    }
     if (data.anthropicApiKey && data.anthropicApiKey.trim()) {
       updateData.anthropicApiKeyEnc = encryptSecret(data.anthropicApiKey.trim(), env.ENCRYPTION_KEY);
     }

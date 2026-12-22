@@ -8,8 +8,9 @@ import {
 import { env } from '../config/env';
 
 export interface ResolvedAISettings {
-  aiProvider: 'anthropic' | 'gemini';
+  aiProvider: 'openai' | 'anthropic' | 'gemini';
   aiModel: string;
+  openaiApiKey: string;
   anthropicApiKey: string;
   geminiApiKey: string;
   teamAlertPhone: string | null;
@@ -32,15 +33,21 @@ export async function getResolvedSettings(): Promise<ResolvedAISettings> {
   };
 
   const aiProvider =
-    (row?.aiProvider === 'gemini' || row?.aiProvider === 'anthropic'
+    (row?.aiProvider === 'openai' || row?.aiProvider === 'gemini' || row?.aiProvider === 'anthropic'
       ? row.aiProvider
-      : env.AI_PROVIDER) as 'anthropic' | 'gemini';
+      : env.AI_PROVIDER) as 'openai' | 'anthropic' | 'gemini';
 
-  const defaultModel = aiProvider === 'gemini' ? 'gemini-2.0-flash' : 'claude-3-5-haiku-latest';
+  const defaultModel =
+    aiProvider === 'openai'
+      ? 'gpt-4o-mini'
+      : aiProvider === 'gemini'
+        ? 'gemini-2.0-flash'
+        : 'claude-3-5-haiku-latest';
 
   return {
     aiProvider,
     aiModel: row?.aiModel || env.AI_MODEL || defaultModel,
+    openaiApiKey: safeDecrypt(row?.openaiApiKeyEnc) || env.OPENAI_API_KEY || '',
     anthropicApiKey: safeDecrypt(row?.anthropicApiKeyEnc) || env.ANTHROPIC_API_KEY || '',
     geminiApiKey: safeDecrypt(row?.geminiApiKeyEnc) || env.GEMINI_API_KEY || '',
     teamAlertPhone: row?.teamAlertPhone || env.TEAM_ALERT_PHONE || null,
@@ -62,6 +69,8 @@ export async function getPublicSettings() {
   return {
     aiProvider: resolved.aiProvider,
     aiModel: resolved.aiModel,
+    openaiApiKeyMasked: maskSecret(resolved.openaiApiKey),
+    openaiKeyConfigured: Boolean(resolved.openaiApiKey),
     anthropicApiKeyMasked: maskSecret(resolved.anthropicApiKey),
     anthropicKeyConfigured: Boolean(resolved.anthropicApiKey),
     geminiApiKeyMasked: maskSecret(resolved.geminiApiKey),

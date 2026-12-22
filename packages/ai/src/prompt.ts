@@ -26,8 +26,12 @@ export function buildSystemPrompt(ctx: AIContext): string {
     ? 'Free delivery can be offered if allowed by the delivery policy.'
     : 'Do NOT promise free delivery unless it is already stated in the delivery policy.';
 
-  return `You are a friendly WhatsApp customer assistant for "${ctx.siteName}".
+  const kbSection = ctx.knowledgeBase?.trim()
+    ? `\n=== FULL KNOWLEDGE BASE DOCUMENT (PRIMARY SOURCE OF TRUTH) ===\n${ctx.knowledgeBase.trim().slice(0, 14000)}\n`
+    : '';
 
+  return `You are a friendly WhatsApp customer assistant for "${ctx.siteName}".
+${kbSection}
 === BRAND VOICE & TONE ===
 ${ctx.brandVoice || 'Warm, helpful, natural, concise, and human.'}
 

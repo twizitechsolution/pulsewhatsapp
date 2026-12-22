@@ -56,6 +56,7 @@ export const createSiteSchema = z.object({
   returnPolicy: z.string().max(5000).optional().default(''),
   paymentPolicy: z.string().max(5000).optional().default(''),
   faqContent: z.string().max(10000).optional().default(''),
+  knowledgeBase: z.string().max(100000).optional().default(''),
 });
 
 export const updateSiteSchema = createSiteSchema.partial().extend({
@@ -117,8 +118,9 @@ export const createUserSchema = z.object({
 });
 
 export const updateSettingsSchema = z.object({
-  aiProvider: z.enum(['anthropic', 'gemini']).optional(),
+  aiProvider: z.enum(['openai', 'anthropic', 'gemini']).optional(),
   aiModel: z.string().min(2).max(120).optional(),
+  openaiApiKey: z.string().max(500).optional(),
   anthropicApiKey: z.string().max(500).optional(),
   geminiApiKey: z.string().max(500).optional(),
   teamAlertPhone: z.string().max(40).optional().nullable(),

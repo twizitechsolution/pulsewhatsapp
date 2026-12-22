@@ -205,11 +205,16 @@ export async function handleInboundMessage(msg: NormalizedInboundMessage) {
 
   // If owned by human, only run opt-out check silently (no AI reply)
   const apiKey =
-    settings.aiProvider === 'gemini' ? settings.geminiApiKey : settings.anthropicApiKey;
+    settings.aiProvider === 'openai'
+      ? settings.openaiApiKey
+      : settings.aiProvider === 'gemini'
+        ? settings.geminiApiKey
+        : settings.anthropicApiKey;
 
   const aiResult = await generateAIConversationReply(
     {
       siteName: site.name,
+      knowledgeBase: site.knowledgeBase || '',
       brandVoice: site.brandVoice,
       productSummary: site.productSummary,
       deliveryPolicy: site.deliveryPolicy,

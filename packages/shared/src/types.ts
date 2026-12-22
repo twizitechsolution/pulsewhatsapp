@@ -8,7 +8,7 @@ export type ScheduledMessageStatus = 'pending' | 'sending' | 'sent' | 'failed' |
 export type ConversationOwner = 'ai' | 'human';
 export type MessageDirection = 'inbound' | 'outbound';
 export type MessageSenderType = 'customer' | 'system' | 'ai' | 'human';
-export type AIProviderType = 'anthropic' | 'gemini';
+export type AIProviderType = 'openai' | 'anthropic' | 'gemini';
 
 export interface AuthUser {
   id: string;

@@ -13,8 +13,10 @@ import {
 } from '@pulse/shared';
 import { env } from '../config/env';
 import { requireAuth, requireRole } from '../middleware/auth';
+import { analyzeKnowledgeBaseWithAI } from '@pulse/ai';
 import { getProviderForAccount } from '../services/account-service';
 import { pullSiteCarts } from '../services/pull-sync-service';
+import { getResolvedSettings } from '../services/settings-service';
 
 export const sitesRouter = Router();
 sitesRouter.use(requireAuth);
@@ -41,6 +43,7 @@ function formatSite(site: any) {
     pullIntervalMinutes: site.pullIntervalMinutes,
     pullFieldMapping: site.pullFieldMapping || DEFAULT_PULL_FIELD_MAPPING,
     lastPulledAt: site.lastPulledAt,
+    knowledgeBase: site.knowledgeBase || '',
     brandVoice: site.brandVoice,
     productSummary: site.productSummary,
     deliveryPolicy: site.deliveryPolicy,
@@ -125,6 +128,7 @@ sitesRouter.post('/', requireRole('admin'), async (req, res, next) => {
           : null,
         pullIntervalMinutes: data.pullIntervalMinutes,
         pullFieldMapping: (data.pullFieldMapping || DEFAULT_PULL_FIELD_MAPPING) as any,
+        knowledgeBase: data.knowledgeBase || '',
         brandVoice: data.brandVoice,
         productSummary: data.productSummary,
         deliveryPolicy: data.deliveryPolicy,
@@ -295,6 +299,54 @@ sitesRouter.post('/:id/test-message', async (req, res, next) => {
     });
   } catch (err) {
     next(err);
+  }
+});
+
+sitesRouter.post('/:id/analyze-knowledge', requireRole('admin'), async (req, res, next) => {
+  try {
+    const site = await prisma.site.findUnique({ where: { id: String(req.params.id) } });
+    if (!site) {
+      res.status(404).json({ error: 'Site not found' });
+      return;
+    }
+
+    const rawDoc = String(req.body?.knowledgeBase ?? site.knowledgeBase ?? '').trim();
+    if (rawDoc.length < 20) {
+      res.status(400).json({ error: 'Please paste your Knowledge Base document (at least 20 characters) first.' });
+      return;
+    }
+
+    const settings = await getResolvedSettings();
+    const apiKey =
+      settings.aiProvider === 'openai'
+        ? settings.openaiApiKey
+        : settings.aiProvider === 'gemini'
+          ? settings.geminiApiKey
+          : settings.anthropicApiKey;
+
+    const extracted = await analyzeKnowledgeBaseWithAI(rawDoc, {
+      provider: settings.aiProvider,
+      model: settings.aiModel,
+      apiKey,
+    });
+
+    const updated = await prisma.site.update({
+      where: { id: site.id },
+      data: {
+        knowledgeBase: rawDoc,
+        ...extracted,
+      },
+      include: { accountMapping: { include: { whatsappAccount: true } } },
+    });
+
+    res.json({
+      site: formatSite(updated),
+      extracted,
+      provider: settings.aiProvider,
+      model: settings.aiModel,
+    });
+  } catch (err: any) {
+    res.status(400).json({ error: err?.message || 'AI knowledge analysis failed' });
   }
 });
 

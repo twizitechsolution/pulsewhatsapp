@@ -1,4 +1,4 @@
-export type AIProviderName = 'anthropic' | 'gemini';
+export type AIProviderName = 'openai' | 'anthropic' | 'gemini';
 
 export interface AIModelConfig {
   provider: AIProviderName;
@@ -21,6 +21,7 @@ export interface AIConversationTurn {
 
 export interface AIContext {
   siteName: string;
+  knowledgeBase?: string;
   brandVoice: string;
   productSummary: string;
   deliveryPolicy: string;

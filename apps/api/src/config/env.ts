@@ -18,8 +18,13 @@ export const env = {
   META_GRAPH_API_VERSION: process.env.META_GRAPH_API_VERSION || 'v21.0',
   META_WEBHOOK_VERIFY_TOKEN: process.env.META_WEBHOOK_VERIFY_TOKEN || '',
   META_APP_SECRET: process.env.META_APP_SECRET || '',
-  AI_PROVIDER: (process.env.AI_PROVIDER === 'gemini' ? 'gemini' : 'anthropic') as 'anthropic' | 'gemini',
+  AI_PROVIDER: (
+    process.env.AI_PROVIDER === 'openai' || process.env.AI_PROVIDER === 'gemini'
+      ? process.env.AI_PROVIDER
+      : 'anthropic'
+  ) as 'openai' | 'anthropic' | 'gemini',
   AI_MODEL: process.env.AI_MODEL || 'claude-3-5-haiku-latest',
+  OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
   TEAM_ALERT_PHONE: process.env.TEAM_ALERT_PHONE || '',

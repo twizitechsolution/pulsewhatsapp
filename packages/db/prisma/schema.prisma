@@ -40,6 +40,7 @@ model AppSetting {
   id                     String   @id @default("default")
   aiProvider             String   @default("anthropic") @map("ai_provider")
   aiModel                String   @default("claude-3-5-haiku-latest") @map("ai_model")
+  openaiApiKeyEnc        String?  @map("openai_api_key_enc")
   anthropicApiKeyEnc     String?  @map("anthropic_api_key_enc")
   geminiApiKeyEnc        String?  @map("gemini_api_key_enc")
   teamAlertPhone         String?  @map("team_alert_phone")
@@ -144,6 +145,7 @@ model Site {
   pullFieldMapping    Json?           @map("pull_field_mapping")
   lastPulledAt        DateTime?       @map("last_pulled_at")
   // Brand & AI Knowledge Base
+  knowledgeBase       String          @default("") @map("knowledge_base")
   brandVoice          String          @default("") @map("brand_voice")
   productSummary      String          @default("") @map("product_summary")
   deliveryPolicy      String          @default("") @map("delivery_policy")

@@ -2,17 +2,16 @@
 # Usage:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 #
-# Binds all internal services strictly to 127.0.0.1 so Postgres, Redis, and
-# Evolution API are never exposed directly to the public internet.
+# Postgres and Redis stay strictly internal on the Docker network (no host port
+# binding), avoiding conflicts with any Redis/Postgres already running on aaPanel.
+# Only api (4000), web (5173), and evolution-api (8080) bind to 127.0.0.1.
 
 services:
   postgres:
-    ports: !override
-      - "127.0.0.1:5432:5432"
+    ports: !reset []
 
   redis:
-    ports: !override
-      - "127.0.0.1:6379:6379"
+    ports: !reset []
 
   evolution-api:
     environment:

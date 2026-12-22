@@ -1,0 +1,27 @@
+{
+  "name": "pulse-whatsapp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Multi-tenant WhatsApp abandoned cart recovery and AI conversation platform",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=packages/shared && npm run build --workspace=packages/db && npm run build --workspace=packages/whatsapp && npm run build --workspace=packages/ai && npm run build --workspace=apps/api && npm run build --workspace=apps/worker && npm run build --workspace=apps/web",
+    "test": "npm run test --workspace=packages/shared && npm run test --workspace=packages/whatsapp && npm run test --workspace=packages/ai && npm run test --workspace=apps/api",
+    "db:generate": "npm run generate --workspace=packages/db",
+    "db:migrate": "npm run migrate --workspace=packages/db",
+    "db:seed": "npm run seed --workspace=packages/db",
+    "lint": "tsc --noEmit -p tsconfig.base.json",
+    "clean": "rimraf packages/*/dist apps/*/dist"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8",
+    "@types/node": "^22.10.1"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

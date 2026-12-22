@@ -1,0 +1,165 @@
+import { AnthropicClient } from './anthropic';
+import { GeminiClient } from './gemini';
+import { detectHandoffRequest, detectOptOut, validateDiscountCap } from './guardrails';
+import { buildSystemPrompt, parseStructuredAIResponse } from './prompt';
+import type { AIContext, AIModelConfig, AIProviderClient, AIReplyResult } from './types';
+
+export function createAIProviderClient(config: AIModelConfig): AIProviderClient {
+  if (config.provider === 'gemini') {
+    return new GeminiClient(config.apiKey, config.model || 'gemini-2.0-flash');
+  }
+  return new AnthropicClient(config.apiKey, config.model || 'claude-3-5-haiku-latest');
+}
+
+/**
+ * Orchestrates the full AI reply pipeline:
+ * 1. Opt-out keyword check (instant stop)
+ * 2. Rule-based human handoff check (explicit human request / complaint / anger)
+ * 3. Grounded LLM call (Anthropic Claude Haiku/Sonnet or Google Gemini Flash)
+ * 4. Post-validation: confidence threshold & hard discount cap enforcement
+ */
+export async function generateAIConversationReply(
+  ctx: AIContext,
+  config: AIModelConfig
+): Promise<AIReplyResult> {
+  const startedAt = Date.now();
+  const systemPrompt = buildSystemPrompt(ctx);
+
+  // 1. Instant opt-out detection
+  const optOut = detectOptOut(ctx.latestCustomerMessage, ctx.optOutKeywords);
+  if (optOut.isOptOut) {
+    return {
+      action: 'opt_out',
+      replyText:
+        "You've been unsubscribed from WhatsApp updates for this store. You won't receive any further messages from us.",
+      confidence: 1.0,
+      shouldHandoff: false,
+      optOutKeyword: optOut.keyword,
+      provider: 'rules',
+      model: 'opt-out-detector',
+      systemPrompt,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  // 2. Explicit handoff / complaint rule check
+  const handoffCheck = detectHandoffRequest(ctx.latestCustomerMessage, ctx.handoffKeywords);
+  if (handoffCheck.shouldHandoff) {
+    return {
+      action: 'handoff',
+      replyText:
+        "I understand — I'm connecting you with our team right away. A team member will reply to you here shortly!",
+      confidence: 1.0,
+      shouldHandoff: true,
+      handoffReason: handoffCheck.reason,
+      handoffTriggerType: handoffCheck.triggerType,
+      provider: 'rules',
+      model: 'handoff-detector',
+      systemPrompt,
+      latencyMs: Date.now() - startedAt,
+    };
+  }
+
+  // 3. Call configured LLM provider (if API key is configured)
+  if (!config.apiKey) {
+    return {
+      action: 'handoff',
+      replyText:
+        "Thanks for your message! I'll check with our team and get back to you here shortly.",
+      confidence: 0,
+      shouldHandoff: true,
+      handoffReason: `AI API key missing for provider "${config.provider}". Set ${
+        config.provider === 'gemini' ? 'GEMINI_API_KEY' : 'ANTHROPIC_API_KEY'
+      } in .env or Admin Settings.`,
+      handoffTriggerType: 'unknown_info',
+      provider: config.provider,
+      model: config.model,
+      systemPrompt,
+      latencyMs: Date.now() - startedAt,
+      error: 'API key not configured',
+    };
+  }
+
+  try {
+    const client = createAIProviderClient(config);
+    const llmResult = await client.generateReply(systemPrompt, ctx.latestCustomerMessage, ctx.history);
+    const parsed = parseStructuredAIResponse(llmResult.text);
+
+    // 4a. Low confidence -> hand off to human
+    if (parsed.confidence < 0.65 || parsed.shouldHandoff) {
+      return {
+        action: 'handoff',
+        replyText:
+          parsed.reply ||
+          "Let me check that with our team — someone will get back to you here shortly!",
+        confidence: parsed.confidence,
+        shouldHandoff: true,
+        handoffReason:
+          parsed.handoffReason ||
+          (parsed.confidence < 0.65
+            ? `Low AI confidence (${parsed.confidence.toFixed(2)})`
+            : 'AI requested human handoff'),
+        handoffTriggerType: parsed.confidence < 0.65 ? 'low_confidence' : 'unknown_info',
+        offeredDiscountPercent: parsed.offeredDiscountPercent,
+        provider: config.provider,
+        model: config.model,
+        systemPrompt,
+        inputTokens: llmResult.inputTokens,
+        outputTokens: llmResult.outputTokens,
+        latencyMs: Date.now() - startedAt,
+        raw: llmResult.raw,
+      };
+    }
+
+    // 4b. Discount cap enforcement
+    const capCheck = validateDiscountCap(parsed.reply, ctx.maxDiscountPercent);
+    if (!capCheck.allowed) {
+      return {
+        action: 'handoff',
+        replyText: capCheck.sanitizedReply,
+        confidence: parsed.confidence,
+        shouldHandoff: true,
+        handoffReason: `AI attempted to offer ${capCheck.offeredPercent}% discount, exceeding site cap of ${ctx.maxDiscountPercent}%`,
+        handoffTriggerType: 'unknown_info',
+        offeredDiscountPercent: capCheck.offeredPercent,
+        provider: config.provider,
+        model: config.model,
+        systemPrompt,
+        inputTokens: llmResult.inputTokens,
+        outputTokens: llmResult.outputTokens,
+        latencyMs: Date.now() - startedAt,
+        raw: llmResult.raw,
+      };
+    }
+
+    return {
+      action: 'reply',
+      replyText: parsed.reply,
+      confidence: parsed.confidence,
+      shouldHandoff: false,
+      offeredDiscountPercent: parsed.offeredDiscountPercent ?? capCheck.offeredPercent,
+      provider: config.provider,
+      model: config.model,
+      systemPrompt,
+      inputTokens: llmResult.inputTokens,
+      outputTokens: llmResult.outputTokens,
+      latencyMs: Date.now() - startedAt,
+      raw: llmResult.raw,
+    };
+  } catch (err: any) {
+    return {
+      action: 'handoff',
+      replyText:
+        "Thanks for reaching out! I'll check with our team and get back to you right away.",
+      confidence: 0,
+      shouldHandoff: true,
+      handoffReason: `AI provider error: ${err?.message || 'Unknown error'}`,
+      handoffTriggerType: 'unknown_info',
+      provider: config.provider,
+      model: config.model,
+      systemPrompt,
+      latencyMs: Date.now() - startedAt,
+      error: err?.message || 'Unknown LLM error',
+    };
+  }
+}

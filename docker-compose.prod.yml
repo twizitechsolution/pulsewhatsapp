@@ -1,0 +1,35 @@
+# Production override for dedicated servers (e.g. aaPanel + Nginx Reverse Proxy)
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Binds all internal services strictly to 127.0.0.1 so Postgres, Redis, and
+# Evolution API are never exposed directly to the public internet.
+
+services:
+  postgres:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+
+  redis:
+    ports: !override
+      - "127.0.0.1:6379:6379"
+
+  evolution-api:
+    environment:
+      SERVER_URL: ${EVOLUTION_SERVER_URL:-http://127.0.0.1:8080}
+    ports: !override
+      - "127.0.0.1:8080:8080"
+
+  api:
+    environment:
+      NODE_ENV: production
+    ports: !override
+      - "127.0.0.1:4000:4000"
+
+  worker:
+    environment:
+      NODE_ENV: production
+
+  web:
+    ports: !override
+      - "127.0.0.1:5173:80"

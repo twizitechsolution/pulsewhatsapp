@@ -1,0 +1,532 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================================
+// Users & Auth
+// ============================================================================
+
+enum UserRole {
+  admin
+  agent
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  role         UserRole @default(agent)
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  resolvedHandoffs Handoff[] @relation("ResolvedByUser")
+  sentMessages     Message[] @relation("AgentMessages")
+
+  @@map("users")
+}
+
+// ============================================================================
+// Runtime Application Settings (Singleton row id = "default")
+// ============================================================================
+
+model AppSetting {
+  id                     String   @id @default("default")
+  aiProvider             String   @default("anthropic") @map("ai_provider")
+  aiModel                String   @default("claude-3-5-haiku-latest") @map("ai_model")
+  anthropicApiKeyEnc     String?  @map("anthropic_api_key_enc")
+  geminiApiKeyEnc        String?  @map("gemini_api_key_enc")
+  teamAlertPhone         String?  @map("team_alert_phone")
+  optOutKeywords         String[] @default([]) @map("opt_out_keywords")
+  handoffKeywords        String[] @default([]) @map("handoff_keywords")
+  estimatedCostEvolution Float    @default(0.0) @map("estimated_cost_evolution")
+  estimatedCostCloudApi  Float    @default(0.8) @map("estimated_cost_cloud_api")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+
+  @@map("app_settings")
+}
+
+// ============================================================================
+// WhatsApp Accounts & Multi-Tenant Sites
+// ============================================================================
+
+enum WhatsAppProvider {
+  evolution
+  cloud_api
+}
+
+enum AccountStatus {
+  active
+  paused
+  disconnected
+}
+
+model WhatsAppAccount {
+  id                        String           @id @default(uuid()) @db.Uuid
+  name                      String
+  provider                  WhatsAppProvider @default(evolution)
+  phoneNumber               String?          @map("phone_number")
+  status                    AccountStatus    @default(disconnected)
+  // Evolution API fields
+  evolutionInstanceName     String?          @unique @map("evolution_instance_name")
+  evolutionApiUrl           String?          @map("evolution_api_url")
+  evolutionApiKeyEnc        String?          @map("evolution_api_key_enc")
+  // Meta Cloud API fields
+  metaPhoneNumberId         String?          @map("meta_phone_number_id")
+  metaWabaId                String?          @map("meta_waba_id")
+  metaAccessTokenEnc        String?          @map("meta_access_token_enc")
+  metaWebhookVerifyToken    String?          @map("meta_webhook_verify_token")
+  // Safety & rate controls
+  dailyCap                  Int              @default(200) @map("daily_cap")
+  sentToday                 Int              @default(0) @map("sent_today")
+  sentTodayDate             String?          @map("sent_today_date") // YYYY-MM-DD in IST
+  minDelaySeconds           Int              @default(8) @map("min_delay_seconds")
+  maxDelaySeconds           Int              @default(25) @map("max_delay_seconds")
+  errorPauseThreshold       Int              @default(5) @map("error_pause_threshold")
+  consecutiveErrors         Int              @default(0) @map("consecutive_errors")
+  lastError                 String?          @map("last_error")
+  lastConnectedAt           DateTime?        @map("last_connected_at")
+  lastDisconnectedAt        DateTime?        @map("last_disconnected_at")
+  createdAt                 DateTime         @default(now()) @map("created_at")
+  updatedAt                 DateTime         @updatedAt @map("updated_at")
+
+  siteMappings  SiteAccountMapping[]
+  conversations Conversation[]
+  messages      Message[]
+  alerts        Alert[]
+
+  @@index([provider, status])
+  @@map("whatsapp_accounts")
+}
+
+enum SiteStatus {
+  active
+  paused
+}
+
+enum IntegrationMode {
+  push
+  pull
+}
+
+model Site {
+  id                  String          @id @default(uuid()) @db.Uuid
+  name                String
+  domain              String          @unique
+  status              SiteStatus      @default(active)
+  integrationMode     IntegrationMode @default(push) @map("integration_mode")
+  // Security credentials
+  apiKeyHash          String          @unique @map("api_key_hash")
+  apiKeyPrefix        String          @map("api_key_prefix")
+  webhookSecretEnc    String          @map("webhook_secret_enc")
+  // Abandonment & sending window
+  abandonmentMinutes  Int             @default(30) @map("abandonment_minutes")
+  allowedStartHour    Int             @default(9) @map("allowed_start_hour")
+  allowedEndHour      Int             @default(21) @map("allowed_end_hour")
+  timezone            String          @default("Asia/Kolkata")
+  defaultCountryCode  String          @default("91") @map("default_country_code")
+  // Discount guardrails
+  maxDiscountPercent  Float           @default(10) @map("max_discount_percent")
+  allowFreeDelivery   Boolean         @default(true) @map("allow_free_delivery")
+  // Sandbox mode
+  sandboxMode         Boolean         @default(true) @map("sandbox_mode")
+  sandboxTestPhone    String?         @map("sandbox_test_phone")
+  // Pull mode settings
+  pullApiUrl          String?         @map("pull_api_url")
+  pullAuthHeaderEnc   String?         @map("pull_auth_header_enc")
+  pullIntervalMinutes Int             @default(10) @map("pull_interval_minutes")
+  pullFieldMapping    Json?           @map("pull_field_mapping")
+  lastPulledAt        DateTime?       @map("last_pulled_at")
+  // Brand & AI Knowledge Base
+  brandVoice          String          @default("") @map("brand_voice")
+  productSummary      String          @default("") @map("product_summary")
+  deliveryPolicy      String          @default("") @map("delivery_policy")
+  returnPolicy        String          @default("") @map("return_policy")
+  paymentPolicy       String          @default("") @map("payment_policy")
+  faqContent          String          @default("") @map("faq_content")
+
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  accountMapping    SiteAccountMapping?
+  carts             Cart[]
+  sequences         Sequence[]
+  scheduledMessages ScheduledMessage[]
+  conversations     Conversation[]
+  messages          Message[]
+  optOuts           OptOut[]
+  handoffs          Handoff[]
+  eventsLog         EventLog[]
+  aiLogs            AiLog[]
+  alerts            Alert[]
+
+  @@index([status])
+  @@map("sites")
+}
+
+// One site maps to at most one WhatsApp account at a time; one account can serve many sites.
+model SiteAccountMapping {
+  id                String          @id @default(uuid()) @db.Uuid
+  siteId            String          @unique @map("site_id") @db.Uuid
+  whatsappAccountId String          @map("whatsapp_account_id") @db.Uuid
+  createdAt         DateTime        @default(now()) @map("created_at")
+  updatedAt         DateTime        @updatedAt @map("updated_at")
+
+  site            Site            @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount @relation(fields: [whatsappAccountId], references: [id], onDelete: Restrict)
+
+  @@index([whatsappAccountId])
+  @@map("site_account_mapping")
+}
+
+// ============================================================================
+// Carts & Cart Items
+// ============================================================================
+
+enum CartStatus {
+  active
+  abandoned
+  recovering
+  recovered
+  lost
+  opted_out
+}
+
+model Cart {
+  id                String     @id @default(uuid()) @db.Uuid
+  siteId            String     @map("site_id") @db.Uuid
+  externalCartId    String     @map("external_cart_id")
+  externalOrderId   String?    @map("external_order_id")
+  customerName      String     @default("") @map("customer_name")
+  phone             String     // Normalized E.164 (e.g. +919876543210)
+  email             String?
+  cartTotal         Float      @default(0) @map("cart_total")
+  currency          String     @default("INR")
+  recoveryUrl       String?    @map("recovery_url")
+  whatsappConsent   Boolean    @default(false) @map("whatsapp_consent")
+  status            CartStatus @default(active)
+  lastActivityAt    DateTime   @default(now()) @map("last_activity_at")
+  abandonedAt       DateTime?  @map("abandoned_at")
+  recoveredAt       DateTime?  @map("recovered_at")
+  recoveredRevenue  Float?     @map("recovered_revenue")
+  recoveryVersion   Int        @default(0) @map("recovery_version")
+  metadata          Json?
+  createdAt         DateTime   @default(now()) @map("created_at")
+  updatedAt         DateTime   @updatedAt @map("updated_at")
+
+  site              Site               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  items             CartItem[]
+  scheduledMessages ScheduledMessage[]
+  conversations     Conversation[]
+  aiLogs            AiLog[]
+
+  @@unique([siteId, externalCartId])
+  @@index([siteId, phone])
+  @@index([siteId, status])
+  @@index([siteId, lastActivityAt])
+  @@map("carts")
+}
+
+model CartItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  siteId            String   @map("site_id") @db.Uuid
+  cartId            String   @map("cart_id") @db.Uuid
+  externalProductId String?  @map("external_product_id")
+  name              String
+  quantity          Int      @default(1)
+  price             Float
+  imageUrl          String?  @map("image_url")
+  productUrl        String?  @map("product_url")
+  createdAt         DateTime @default(now()) @map("created_at")
+  updatedAt         DateTime @updatedAt @map("updated_at")
+
+  cart Cart @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, cartId])
+  @@map("cart_items")
+}
+
+// ============================================================================
+// Sequences & Scheduled Messages
+// ============================================================================
+
+model Sequence {
+  id        String   @id @default(uuid()) @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  name      String   @default("Default Cart Recovery")
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  site  Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  steps SequenceStep[]
+
+  @@index([siteId, isActive])
+  @@map("sequences")
+}
+
+model SequenceStep {
+  id               String   @id @default(uuid()) @db.Uuid
+  siteId           String   @map("site_id") @db.Uuid
+  sequenceId       String   @map("sequence_id") @db.Uuid
+  stepOrder        Int      @map("step_order")
+  name             String
+  delayMinutes     Int      @map("delay_minutes")
+  variants         String[] @default([])
+  imageUrl         String?  @map("image_url")
+  discountCode     String?  @map("discount_code")
+  discountPercent  Float?   @map("discount_percent")
+  freeDelivery     Boolean  @default(false) @map("free_delivery")
+  // Meta Cloud API template configuration
+  templateName     String?  @map("template_name")
+  templateLanguage String   @default("en") @map("template_language")
+  templateParams   String[] @default(["customer_name", "product_name", "recovery_url"]) @map("template_params")
+  isActive         Boolean  @default(true) @map("is_active")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  sequence          Sequence           @relation(fields: [sequenceId], references: [id], onDelete: Cascade)
+  scheduledMessages ScheduledMessage[]
+
+  @@unique([sequenceId, stepOrder])
+  @@index([siteId])
+  @@map("sequence_steps")
+}
+
+enum ScheduledMessageStatus {
+  pending
+  sending
+  sent
+  failed
+  cancelled
+  held_disconnected
+  sandbox
+}
+
+model ScheduledMessage {
+  id             String                 @id @default(uuid()) @db.Uuid
+  siteId         String                 @map("site_id") @db.Uuid
+  cartId         String                 @map("cart_id") @db.Uuid
+  stepId         String                 @map("step_id") @db.Uuid
+  phone          String
+  idempotencyKey String                 @unique @map("idempotency_key")
+  status         ScheduledMessageStatus @default(pending)
+  scheduledFor   DateTime               @map("scheduled_for")
+  sentAt         DateTime?              @map("sent_at")
+  attempts       Int                    @default(0)
+  lastError      String?                @map("last_error")
+  renderedBody   String?                @map("rendered_body")
+  variantIndex   Int?                   @map("variant_index")
+  jobId          String?                @map("job_id")
+  createdAt      DateTime               @default(now()) @map("created_at")
+  updatedAt      DateTime               @updatedAt @map("updated_at")
+
+  site Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  cart Cart         @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  step SequenceStep @relation(fields: [stepId], references: [id], onDelete: Cascade)
+
+  @@index([status, scheduledFor])
+  @@index([siteId, cartId])
+  @@index([siteId, phone])
+  @@map("scheduled_messages")
+}
+
+// ============================================================================
+// Conversations, Messages, Opt-Outs & Handoffs
+// ============================================================================
+
+enum ConversationOwner {
+  ai
+  human
+}
+
+model Conversation {
+  id                String            @id @default(uuid()) @db.Uuid
+  siteId            String            @map("site_id") @db.Uuid
+  whatsappAccountId String?           @map("whatsapp_account_id") @db.Uuid
+  cartId            String?           @map("cart_id") @db.Uuid
+  phone             String
+  customerName      String            @default("") @map("customer_name")
+  owner             ConversationOwner @default(ai)
+  aiPaused          Boolean           @default(false) @map("ai_paused")
+  unreadCount       Int               @default(0) @map("unread_count")
+  lastMessageAt     DateTime?         @map("last_message_at")
+  lastInboundAt     DateTime?         @map("last_inbound_at") // For Meta 24-hour customer window
+  lastMessagePreview String?          @map("last_message_preview")
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  site            Site             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount? @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  cart            Cart?            @relation(fields: [cartId], references: [id], onDelete: SetNull)
+  messages        Message[]
+  handoffs        Handoff[]
+  aiLogs          AiLog[]
+
+  @@unique([siteId, phone])
+  @@index([siteId, lastMessageAt])
+  @@index([siteId, owner])
+  @@map("conversations")
+}
+
+enum MessageDirection {
+  inbound
+  outbound
+}
+
+enum MessageSenderType {
+  customer
+  system
+  ai
+  human
+}
+
+model Message {
+  id                String            @id @default(uuid()) @db.Uuid
+  siteId            String            @map("site_id") @db.Uuid
+  conversationId    String            @map("conversation_id") @db.Uuid
+  whatsappAccountId String?           @map("whatsapp_account_id") @db.Uuid
+  agentUserId       String?           @map("agent_user_id") @db.Uuid
+  direction         MessageDirection
+  senderType        MessageSenderType @map("sender_type")
+  provider          WhatsAppProvider?
+  providerMessageId String?           @map("provider_message_id")
+  body              String
+  mediaUrl          String?           @map("media_url")
+  templateName      String?           @map("template_name")
+  status            String            @default("sent") // queued, sent, delivered, read, failed, sandbox
+  estimatedCost     Float             @default(0) @map("estimated_cost")
+  isSandbox         Boolean           @default(false) @map("is_sandbox")
+  error             String?
+  metadata          Json?
+  createdAt         DateTime          @default(now()) @map("created_at")
+  updatedAt         DateTime          @updatedAt @map("updated_at")
+
+  site            Site             @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  conversation    Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount? @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+  agentUser       User?            @relation("AgentMessages", fields: [agentUserId], references: [id], onDelete: SetNull)
+
+  @@unique([siteId, providerMessageId])
+  @@index([siteId, conversationId, createdAt])
+  @@index([siteId, direction, createdAt])
+  @@map("messages")
+}
+
+model OptOut {
+  id        String   @id @default(uuid()) @db.Uuid
+  siteId    String   @map("site_id") @db.Uuid
+  phone     String
+  reason    String?
+  keyword   String?
+  source    String   @default("whatsapp_reply")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  site Site @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@unique([siteId, phone])
+  @@index([phone])
+  @@map("opt_outs")
+}
+
+model Handoff {
+  id             String    @id @default(uuid()) @db.Uuid
+  siteId         String    @map("site_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  phone          String
+  reason         String
+  triggerType    String    @default("ai") @map("trigger_type") // keyword, complaint, low_confidence, unknown_info, customer_request, manual
+  status         String    @default("open") // open, resolved
+  resolvedById   String?   @map("resolved_by_id") @db.Uuid
+  resolvedAt     DateTime? @map("resolved_at")
+  notes          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  site         Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  resolvedBy   User?        @relation("ResolvedByUser", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([siteId, status])
+  @@index([conversationId])
+  @@map("handoffs")
+}
+
+// ============================================================================
+// Observability: Events Log, AI Logs & Alerts
+// ============================================================================
+
+model EventLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  siteId         String?  @map("site_id") @db.Uuid
+  eventType      String   @map("event_type")
+  source         String   @default("system") // push_api, pull_sync, evolution_webhook, meta_webhook, worker, admin
+  idempotencyKey String?  @unique @map("idempotency_key")
+  phone          String?
+  payload        Json?
+  status         String   @default("ok") // ok, warning, error, duplicate
+  errorMessage   String?  @map("error_message")
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  site Site? @relation(fields: [siteId], references: [id], onDelete: Cascade)
+
+  @@index([siteId, eventType, createdAt])
+  @@index([createdAt])
+  @@map("events_log")
+}
+
+model AiLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  siteId         String   @map("site_id") @db.Uuid
+  conversationId String   @map("conversation_id") @db.Uuid
+  cartId         String?  @map("cart_id") @db.Uuid
+  provider       String
+  model          String
+  systemPrompt   String   @map("system_prompt")
+  userMessage    String   @map("user_message")
+  replyText      String   @map("reply_text")
+  confidence     Float?
+  shouldHandoff  Boolean  @default(false) @map("should_handoff")
+  handoffReason  String?  @map("handoff_reason")
+  offeredDiscount Float?  @map("offered_discount")
+  latencyMs      Int?     @map("latency_ms")
+  inputTokens    Int?     @map("input_tokens")
+  outputTokens   Int?     @map("output_tokens")
+  error          String?
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  site         Site         @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  cart         Cart?        @relation(fields: [cartId], references: [id], onDelete: SetNull)
+
+  @@index([siteId, createdAt])
+  @@index([conversationId])
+  @@map("ai_logs")
+}
+
+model Alert {
+  id                String    @id @default(uuid()) @db.Uuid
+  siteId            String?   @map("site_id") @db.Uuid
+  whatsappAccountId String?   @map("whatsapp_account_id") @db.Uuid
+  severity          String    @default("warning") // info, warning, critical
+  type              String    // account_disconnected, error_spike_paused, handoff_requested, send_failure
+  title             String
+  message           String
+  isRead            Boolean   @default(false) @map("is_read")
+  resolvedAt        DateTime? @map("resolved_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  site            Site?            @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  whatsappAccount WhatsAppAccount? @relation(fields: [whatsappAccountId], references: [id], onDelete: SetNull)
+
+  @@index([isRead, createdAt])
+  @@map("alerts")
+}

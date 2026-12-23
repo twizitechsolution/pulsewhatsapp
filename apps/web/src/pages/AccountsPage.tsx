@@ -116,7 +116,11 @@ export function AccountsPage() {
 
   const refreshStatus = async (acc: any) => {
     const res = await apiFetch(`/api/v1/accounts/${acc.id}/status`);
-    toast(`${acc.name}: ${res.state}${res.phoneNumber ? ` (${res.phoneNumber})` : ''}`, 'info');
+    if (res.connected) {
+      toast(`${acc.name}: Connected${res.phoneNumber ? ` (${res.phoneNumber})` : ''}`, 'success');
+    } else {
+      toast(`${acc.name}: ${res.error || res.state}`, 'error');
+    }
     await load();
   };
 

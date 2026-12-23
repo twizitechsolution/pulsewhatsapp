@@ -172,16 +172,24 @@ accountsRouter.get('/:id/status', async (req, res, next) => {
     const nextDbStatus =
       account.status === 'paused' ? 'paused' : status.connected ? 'active' : 'disconnected';
 
+    const rawErr = (status.raw as any)?.error;
+    const errorMessage = status.connected
+      ? null
+      : typeof rawErr === 'string'
+        ? rawErr
+        : rawErr?.message || null;
+
     await prisma.whatsAppAccount.update({
       where: { id: account.id },
       data: {
         status: nextDbStatus,
         phoneNumber: status.phoneNumber || account.phoneNumber,
-        ...(status.connected ? { lastConnectedAt: new Date() } : {}),
+        lastError: errorMessage,
+        ...(status.connected ? { lastConnectedAt: new Date(), consecutiveErrors: 0 } : {}),
       },
     });
 
-    res.json({ ...status, dbStatus: nextDbStatus });
+    res.json({ ...status, dbStatus: nextDbStatus, error: errorMessage });
   } catch (err) {
     next(err);
   }

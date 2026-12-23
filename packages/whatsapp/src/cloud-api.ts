@@ -67,13 +67,17 @@ export class CloudApiProvider implements WhatsAppProvider {
       return { connected: false, state: 'close', raw: { error: 'Missing Meta access token' } };
     }
     try {
-      const url = `https://graph.facebook.com/${this.graphVersion}/${encodeURIComponent(this.phoneNumberId)}?fields=display_phone_number,verified_name,status`;
+      const url = `https://graph.facebook.com/${this.graphVersion}/${encodeURIComponent(this.phoneNumberId)}?fields=display_phone_number,verified_name,quality_rating`;
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${this.accessToken}` },
+        headers: { Authorization: `Bearer ${this.accessToken.trim()}` },
       });
       const data: any = await res.json().catch(() => null);
       if (!res.ok) {
-        return { connected: false, state: 'close', raw: data };
+        return {
+          connected: false,
+          state: 'close',
+          raw: data || { error: { message: `Meta API HTTP ${res.status}` } },
+        };
       }
       return {
         connected: true,

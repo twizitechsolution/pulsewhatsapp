@@ -38,16 +38,53 @@ export async function analyzeKnowledgeBaseWithAI(
   }
 
   const client = createAIProviderClient(config);
-  const systemPrompt = `You are a senior knowledge-base architect. Carefully read the FULL business document below and extract COMPREHENSIVE, DETAILED, accurate facts into STRICT JSON ONLY (no markdown fences, no commentary). Preserve exact numbers, amounts, timelines, URLs, step-by-step instructions, limits, rules, and objection replies. Do NOT over-summarize into 1-2 lines—each field should be thorough and practical for a live WhatsApp support AI. Never invent facts not in the document.
+function toReadableText(value: unknown, indent = ''): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value.trim();
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === 'object' && item !== null) {
+          const obj = item as Record<string, unknown>;
+          if (obj.question && obj.answer) {
+            return `Q: ${toReadableText(obj.question)}\nA: ${toReadableText(obj.answer)}`;
+          }
+          if (obj.q && obj.a) {
+            return `Q: ${toReadableText(obj.q)}\nA: ${toReadableText(obj.a)}`;
+          }
+          return toReadableText(obj, `${indent}  `);
+        }
+        return `${indent}• ${toReadableText(item)}`;
+      })
+      .filter(Boolean)
+      .join('\n\n');
+  }
+  if (typeof value === 'object') {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([k, v]) => {
+        const label = k.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+        const text = toReadableText(v, `${indent}  `);
+        return text.includes('\n') ? `${indent}${label}:\n${text}` : `${indent}• ${label}: ${text}`;
+      })
+      .filter(Boolean)
+      .join('\n');
+  }
+  return String(value);
+}
+
+  const systemPrompt = `You are a senior knowledge-base architect. Carefully read the FULL business document below and extract COMPREHENSIVE, DETAILED, accurate facts into STRICT JSON ONLY (no markdown fences, no commentary). Preserve exact numbers, amounts, timelines, URLs, step-by-step instructions, limits, rules, and objection replies. Do NOT over-summarize into 1-2 lines. Never invent facts not in the document.
+
+CRITICAL: Every single JSON field value MUST be a plain text string using "\\n" newlines and "•" bullet points. Do NOT return nested objects or arrays.
 
 Required JSON format:
 {
-  "brandVoice": "Detailed persona, warmth, conversational tone, language matching (English/Hindi/Hinglish), formatting rules, and strict honesty/safety guardrails",
-  "productSummary": "Complete catalog of products/plans with exact prices, durations, rules, prerequisites, and rewards/subsidies",
-  "deliveryPolicy": "Complete withdrawal/delivery timelines (hours, min/max, fees, daily limits, processing time, VIP unlock rules, bank binding)",
-  "returnPolicy": "Refund, cancellation, pending/expired order rules, duplicate payment & failed payment handling",
-  "paymentPolicy": "All payment channels, presets, auto-verification, anti-spam limits, fees, and step-by-step payment guidance",
-  "faqContent": "Top 12-15 most important Q&As, troubleshooting steps, and warm objection-handling replies"
+  "brandVoice": "Plain text string: persona, warmth, conversational tone, language matching (English/Hindi/Hinglish), formatting rules, and strict honesty/safety guardrails",
+  "productSummary": "Plain text string: complete catalog of products/plans with exact prices, durations, rules, prerequisites, and rewards/subsidies",
+  "deliveryPolicy": "Plain text string: complete withdrawal/delivery timelines (hours, min/max, fees, daily limits, processing time, VIP unlock rules, bank binding)",
+  "returnPolicy": "Plain text string: refund, cancellation, pending/expired order rules, duplicate payment & failed payment handling",
+  "paymentPolicy": "Plain text string: all payment channels, presets, auto-verification, anti-spam limits, fees, and step-by-step payment guidance",
+  "faqContent": "Plain text string: top 12-15 most important Q&As (Q: ...\\nA: ...), troubleshooting steps, and warm objection-handling replies"
 }`;
 
   const result = await client.generateReply(systemPrompt, rawDocument.slice(0, 48000), [], {
@@ -56,12 +93,12 @@ Required JSON format:
   const cleaned = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const parsed = JSON.parse(cleaned);
   return {
-    brandVoice: String(parsed.brandVoice || ''),
-    productSummary: String(parsed.productSummary || ''),
-    deliveryPolicy: String(parsed.deliveryPolicy || ''),
-    returnPolicy: String(parsed.returnPolicy || ''),
-    paymentPolicy: String(parsed.paymentPolicy || ''),
-    faqContent: String(parsed.faqContent || ''),
+    brandVoice: toReadableText(parsed.brandVoice),
+    productSummary: toReadableText(parsed.productSummary),
+    deliveryPolicy: toReadableText(parsed.deliveryPolicy),
+    returnPolicy: toReadableText(parsed.returnPolicy),
+    paymentPolicy: toReadableText(parsed.paymentPolicy),
+    faqContent: toReadableText(parsed.faqContent),
   };
 }
 

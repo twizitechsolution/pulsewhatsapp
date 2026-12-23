@@ -58,7 +58,7 @@ describe('prompt builder & parser', () => {
     expect(prompt).toContain('Kala Cotton');
     expect(prompt).toContain('Indigo Kurta');
     expect(prompt).toContain('at most 10% discount');
-    expect(prompt).toContain('Hindi, or Hinglish');
+    expect(prompt).toContain('warm conversational Hinglish');
   });
 
   it('parses structured JSON reply and handles fenced JSON', () => {

@@ -16,7 +16,8 @@ export class OpenAIClient implements AIProviderClient {
   async generateReply(
     systemPrompt: string,
     userMessage: string,
-    history: AIConversationTurn[]
+    history: AIConversationTurn[],
+    options?: { maxTokens?: number }
   ): Promise<LLMCallResult> {
     if (!this.apiKey) {
       throw new Error('OPENAI_API_KEY is not configured');
@@ -32,7 +33,7 @@ export class OpenAIClient implements AIProviderClient {
     ];
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 25000);
+    const timeout = setTimeout(() => controller.abort(), 35000);
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -42,8 +43,8 @@ export class OpenAIClient implements AIProviderClient {
         },
         body: JSON.stringify({
           model: this.model,
-          temperature: 0.4,
-          max_tokens: 450,
+          temperature: 0.65,
+          max_tokens: options?.maxTokens ?? 550,
           messages,
         }),
         signal: controller.signal,

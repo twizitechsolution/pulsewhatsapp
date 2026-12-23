@@ -38,19 +38,21 @@ export async function analyzeKnowledgeBaseWithAI(
   }
 
   const client = createAIProviderClient(config);
-  const systemPrompt = `You are a knowledge-base structuring assistant. Read the raw business document and extract accurate facts into STRICT JSON ONLY (no markdown fences, no commentary). Never invent facts not in the document. If a section is not covered in the document, leave it as a concise empty string "".
+  const systemPrompt = `You are a senior knowledge-base architect. Carefully read the FULL business document below and extract COMPREHENSIVE, DETAILED, accurate facts into STRICT JSON ONLY (no markdown fences, no commentary). Preserve exact numbers, amounts, timelines, URLs, step-by-step instructions, limits, rules, and objection replies. Do NOT over-summarize into 1-2 lines—each field should be thorough and practical for a live WhatsApp support AI. Never invent facts not in the document.
 
 Required JSON format:
 {
-  "brandVoice": "Tone, language (English/Hindi/Hinglish), persona, reply rules",
-  "productSummary": "Products, plans, prices, key rules & offers",
-  "deliveryPolicy": "Timelines, withdrawal/delivery windows, limits, SLA",
-  "returnPolicy": "Returns, refunds, exchange, pending/failed rules",
-  "paymentPolicy": "Accepted payment methods, deposit/recharge/fee rules",
-  "faqContent": "Key Q&A pairs and objection-handling answers"
+  "brandVoice": "Detailed persona, warmth, conversational tone, language matching (English/Hindi/Hinglish), formatting rules, and strict honesty/safety guardrails",
+  "productSummary": "Complete catalog of products/plans with exact prices, durations, rules, prerequisites, and rewards/subsidies",
+  "deliveryPolicy": "Complete withdrawal/delivery timelines (hours, min/max, fees, daily limits, processing time, VIP unlock rules, bank binding)",
+  "returnPolicy": "Refund, cancellation, pending/expired order rules, duplicate payment & failed payment handling",
+  "paymentPolicy": "All payment channels, presets, auto-verification, anti-spam limits, fees, and step-by-step payment guidance",
+  "faqContent": "Top 12-15 most important Q&As, troubleshooting steps, and warm objection-handling replies"
 }`;
 
-  const result = await client.generateReply(systemPrompt, rawDocument.slice(0, 18000), []);
+  const result = await client.generateReply(systemPrompt, rawDocument.slice(0, 48000), [], {
+    maxTokens: 2000,
+  });
   const cleaned = result.text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   const parsed = JSON.parse(cleaned);
   return {

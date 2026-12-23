@@ -16,7 +16,8 @@ export class GeminiClient implements AIProviderClient {
   async generateReply(
     systemPrompt: string,
     userMessage: string,
-    history: AIConversationTurn[]
+    history: AIConversationTurn[],
+    options?: { maxTokens?: number }
   ): Promise<LLMCallResult> {
     if (!this.apiKey) {
       throw new Error('GEMINI_API_KEY is not configured');
@@ -35,7 +36,7 @@ export class GeminiClient implements AIProviderClient {
     )}:generateContent?key=${encodeURIComponent(this.apiKey)}`;
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 35000);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -44,8 +45,8 @@ export class GeminiClient implements AIProviderClient {
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents,
           generationConfig: {
-            temperature: 0.4,
-            maxOutputTokens: 350,
+            temperature: 0.6,
+            maxOutputTokens: options?.maxTokens ?? 550,
             responseMimeType: 'application/json',
           },
         }),

@@ -16,7 +16,8 @@ export class AnthropicClient implements AIProviderClient {
   async generateReply(
     systemPrompt: string,
     userMessage: string,
-    history: AIConversationTurn[]
+    history: AIConversationTurn[],
+    options?: { maxTokens?: number }
   ): Promise<LLMCallResult> {
     if (!this.apiKey) {
       throw new Error('ANTHROPIC_API_KEY is not configured');
@@ -31,7 +32,7 @@ export class AnthropicClient implements AIProviderClient {
     ];
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), 35000);
     try {
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
@@ -42,8 +43,8 @@ export class AnthropicClient implements AIProviderClient {
         },
         body: JSON.stringify({
           model: this.model,
-          max_tokens: 350,
-          temperature: 0.4,
+          max_tokens: options?.maxTokens ?? 550,
+          temperature: 0.6,
           system: systemPrompt,
           messages,
         }),

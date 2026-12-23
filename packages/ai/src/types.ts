@@ -69,5 +69,10 @@ export interface LLMCallResult {
 
 export interface AIProviderClient {
   readonly providerName: AIProviderName;
-  generateReply(systemPrompt: string, userMessage: string, history: AIConversationTurn[]): Promise<LLMCallResult>;
+  generateReply(
+    systemPrompt: string,
+    userMessage: string,
+    history: AIConversationTurn[],
+    options?: { maxTokens?: number }
+  ): Promise<LLMCallResult>;
 }

@@ -214,6 +214,58 @@ accountsRouter.post('/:id/disconnect', requireRole('admin'), async (req, res, ne
   }
 });
 
+accountsRouter.post('/:id/check-numbers', async (req, res, next) => {
+  try {
+    const rawPhones = Array.isArray(req.body?.phones) ? req.body.phones : [];
+    const phones = [...new Set(rawPhones.map((p: any) => String(p || '').trim()).filter(Boolean))].slice(0, 100);
+    if (phones.length === 0) {
+      res.status(400).json({ error: 'Provide at least one phone number in "phones" array (max 100).' });
+      return;
+    }
+
+    const account = await prisma.whatsAppAccount.findUnique({ where: { id: String(req.params.id) } });
+    if (!account) {
+      res.status(404).json({ error: 'Account not found' });
+      return;
+    }
+
+    const provider = getProviderForAccount(account);
+    if (!provider.checkNumberExists) {
+      res.status(400).json({ error: `Number filtering is supported for Evolution API accounts (not "${account.provider}").` });
+      return;
+    }
+
+    const results = [];
+    for (const raw of phones as string[]) {
+      const norm = normalizePhone(raw, '91');
+      if (!norm.valid || !norm.e164) {
+        results.push({ input: raw, validFormat: false, exists: false, error: norm.error || 'Invalid format' });
+        continue;
+      }
+      const check = await provider.checkNumberExists(norm.e164);
+      results.push({
+        input: raw,
+        phone: norm.e164,
+        validFormat: true,
+        checked: check.checked,
+        exists: check.exists,
+        jid: check.jid || null,
+        error: check.error || null,
+      });
+    }
+
+    const activeCount = results.filter((r) => r.exists && r.validFormat).length;
+    res.json({
+      total: results.length,
+      onWhatsApp: activeCount,
+      notOnWhatsApp: results.length - activeCount,
+      results,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 accountsRouter.post('/:id/test-message', async (req, res, next) => {
   try {
     const parsed = testMessageSchema.parse(req.body);

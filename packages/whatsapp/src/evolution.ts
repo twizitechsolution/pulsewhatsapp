@@ -3,6 +3,7 @@ import type {
   ConnectionStatus,
   NormalizedConnectionEvent,
   NormalizedInboundMessage,
+  NumberCheckResult,
   ProviderAccountConfig,
   QrCodeResult,
   SendResult,
@@ -154,6 +155,55 @@ export class EvolutionProvider implements WhatsAppProvider {
         connected: false,
         state: 'close',
         raw: { error: err?.message || 'Network error' },
+      };
+    }
+  }
+
+  /**
+   * Checks whether a phone number is registered on WhatsApp via Evolution API v2.
+   * Uses POST /chat/whatsappNumbers/{instanceName}.
+   * Fails open (checked: false, exists: true) on transient network/API errors
+   * so genuine customers aren't silently dropped during brief outages.
+   */
+  async checkNumberExists(phone: string): Promise<NumberCheckResult> {
+    try {
+      const number = toWhatsAppDigits(phone);
+      const res = await this.request(`/chat/whatsappNumbers/${encodeURIComponent(this.instanceName)}`, {
+        method: 'POST',
+        body: JSON.stringify({ numbers: [number] }),
+      });
+
+      if (!res.ok) {
+        return {
+          checked: false,
+          exists: true,
+          error: `Evolution check failed (${res.status})`,
+          raw: res.data,
+        };
+      }
+
+      const list = Array.isArray(res.data) ? res.data : [];
+      const match = list[0];
+      if (!match || typeof match.exists !== 'boolean') {
+        return {
+          checked: false,
+          exists: true,
+          error: 'Unexpected Evolution whatsappNumbers response',
+          raw: res.data,
+        };
+      }
+
+      return {
+        checked: true,
+        exists: Boolean(match.exists),
+        jid: match.jid || null,
+        raw: match,
+      };
+    } catch (err: any) {
+      return {
+        checked: false,
+        exists: true,
+        error: err?.message || 'Network error during WhatsApp number check',
       };
     }
   }

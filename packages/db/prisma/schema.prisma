@@ -212,6 +212,8 @@ model Cart {
   currency          String     @default("INR")
   recoveryUrl       String?    @map("recovery_url")
   whatsappConsent   Boolean    @default(false) @map("whatsapp_consent")
+  whatsappVerified  Boolean?   @map("whatsapp_verified")
+  whatsappCheckedAt DateTime?  @map("whatsapp_checked_at")
   status            CartStatus @default(active)
   lastActivityAt    DateTime   @default(now()) @map("last_activity_at")
   abandonedAt       DateTime?  @map("abandoned_at")

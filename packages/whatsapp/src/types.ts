@@ -74,11 +74,20 @@ export interface NormalizedConnectionEvent {
   raw: unknown;
 }
 
+export interface NumberCheckResult {
+  checked: boolean;
+  exists: boolean;
+  jid?: string | null;
+  error?: string;
+  raw?: unknown;
+}
+
 export interface WhatsAppProvider {
   readonly providerName: ProviderName;
   createInstance?(webhookUrl: string): Promise<{ created: boolean; raw?: unknown }>;
   getQrCode?(): Promise<QrCodeResult>;
   getConnectionStatus(): Promise<ConnectionStatus>;
+  checkNumberExists?(phone: string): Promise<NumberCheckResult>;
   sendText(input: SendTextInput): Promise<SendResult>;
   sendTemplate?(input: SendTemplateInput): Promise<SendResult>;
   disconnect?(): Promise<boolean>;

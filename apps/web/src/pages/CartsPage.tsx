@@ -154,7 +154,19 @@ export function CartsPage() {
                 <tr key={cart.id} onClick={() => openDetail(cart.id)} className="cursor-pointer transition hover:bg-[var(--pw-surface-subtle)]">
                   <td className="px-6 py-3.5">
                     <div className="font-bold text-[var(--pw-ink)]">{cart.customerName || 'Guest'}</div>
-                    <div className="text-[11px] text-[var(--pw-muted)] tabular-nums">{cart.phone}</div>
+                    <div className="flex items-center gap-1.5 text-[11px] text-[var(--pw-muted)] tabular-nums">
+                      <span>{cart.phone}</span>
+                      {cart.whatsappVerified === true && (
+                        <span className="rounded bg-[var(--pw-success-soft)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--pw-success)]">
+                          WA ✓
+                        </span>
+                      )}
+                      {cart.whatsappVerified === false && (
+                        <span className="rounded bg-[var(--pw-danger-soft)] px-1.5 py-0.5 text-[9.5px] font-bold text-[var(--pw-danger)]">
+                          Not on WA
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3.5 text-[var(--pw-ink-secondary)]">{cart.site?.name}</td>
                   <td className="px-4 py-3.5 text-[var(--pw-muted)]">

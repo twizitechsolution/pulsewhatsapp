@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CloudApiProvider,
+  EvolutionProvider,
   parseEvolutionWebhook,
   parseMetaWebhook,
   verifyMetaWebhookChallenge,
@@ -47,6 +48,46 @@ describe('Evolution webhook parser', () => {
     });
     expect(res.connectionEvent?.state).toBe('open');
     expect(res.connectionEvent?.phoneNumber).toBe('+919876543210');
+  });
+
+  it('checks whether a phone number exists on WhatsApp', async () => {
+    const provider = new EvolutionProvider({
+      id: 'evo-1',
+      name: 'Demo Evo',
+      provider: 'evolution',
+      evolutionInstanceName: 'pulse-main',
+      evolutionApiUrl: 'http://evolution-api:8080',
+      evolutionApiKey: 'test-key',
+    });
+
+    const mockFetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify([{ exists: true, jid: '919876543210@s.whatsapp.net' }]),
+      } as any)
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify([{ exists: false, jid: null }]),
+      } as any)
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        text: async () => JSON.stringify({ error: 'Server error' }),
+      } as any);
+
+    const valid = await provider.checkNumberExists('+919876543210');
+    expect(valid).toMatchObject({ checked: true, exists: true, jid: '919876543210@s.whatsapp.net' });
+
+    const invalid = await provider.checkNumberExists('919876543211');
+    expect(invalid).toMatchObject({ checked: true, exists: false });
+
+    const failedOpen = await provider.checkNumberExists('919876543212');
+    expect(failedOpen).toMatchObject({ checked: false, exists: true });
+
+    mockFetch.mockRestore();
   });
 });
 

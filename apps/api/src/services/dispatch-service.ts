@@ -238,6 +238,57 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
     });
   }
 
+  // Automatic WhatsApp Number Validator & Filter (before every live send)
+  if (provider.checkNumberExists) {
+    if (cart.whatsappVerified === false) {
+      return cancel('Number is not registered on WhatsApp (cached check)');
+    }
+
+    if (cart.whatsappVerified === null || cart.whatsappVerified === undefined) {
+      const check = await provider.checkNumberExists(cart.phone);
+      if (check.checked) {
+        await prisma.cart.update({
+          where: { id: cart.id },
+          data: {
+            whatsappVerified: check.exists,
+            whatsappCheckedAt: new Date(),
+          },
+        });
+
+        if (!check.exists) {
+          // Cancel all remaining pending follow-ups for this cart so we never waste quota or risk bans
+          await prisma.scheduledMessage.updateMany({
+            where: {
+              cartId: cart.id,
+              id: { not: scheduled.id },
+              status: { in: ['pending', 'held_disconnected'] },
+            },
+            data: {
+              status: 'cancelled',
+              lastError: 'Number is not registered on WhatsApp',
+            },
+          });
+
+          await prisma.eventLog.create({
+            data: {
+              siteId: site.id,
+              eventType: 'number_not_on_whatsapp',
+              source: 'worker',
+              phone: cart.phone,
+              status: 'warning',
+              payload: { cartId: cart.id, scheduledMessageId: scheduled.id },
+            },
+          }).catch(() => {});
+
+          logger.info({ phone: cart.phone, cartId: cart.id }, 'Skipped send: number not registered on WhatsApp');
+          return cancel('Number is not registered on WhatsApp');
+        }
+      } else {
+        logger.warn({ phone: cart.phone, err: check.error }, 'WhatsApp number check unavailable, proceeding fail-open');
+      }
+    }
+  }
+
   // Apply anti-ban random delay for Evolution provider
   if (account.provider === 'evolution' && account.maxDelaySeconds > 0) {
     const waitMs = Math.min(getRandomDelayMs(account.minDelaySeconds, account.maxDelaySeconds), 25000);

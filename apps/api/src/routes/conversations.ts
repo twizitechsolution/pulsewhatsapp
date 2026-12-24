@@ -29,8 +29,11 @@ conversationsRouter.get('/', async (req, res, next) => {
         cart: { select: { id: true, status: true, cartTotal: true, currency: true, recoveryUrl: true } },
         handoffs: { where: { status: 'open' }, take: 1, orderBy: { createdAt: 'desc' } },
       },
-      orderBy: { lastMessageAt: 'desc' },
-      take: 100,
+      orderBy: [
+        { lastMessageAt: { sort: 'desc', nulls: 'last' } },
+        { updatedAt: 'desc' },
+      ],
+      take: 200,
     });
 
     res.json({ conversations });

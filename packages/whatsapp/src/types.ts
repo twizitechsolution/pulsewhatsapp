@@ -16,10 +16,14 @@ export interface ProviderAccountConfig {
   metaGraphVersion?: string;
 }
 
+export type MediaKind = 'image' | 'video' | 'document' | 'audio' | 'sticker';
+
 export interface SendTextInput {
   to: string; // E.164 phone number
   body: string;
   mediaUrl?: string | null;
+  mediaType?: MediaKind;
+  fileName?: string | null;
 }
 
 export interface SendTemplateInput {
@@ -61,6 +65,10 @@ export interface NormalizedInboundMessage {
   senderName?: string;
   body: string;
   mediaUrl?: string;
+  mediaId?: string;
+  mediaType?: MediaKind;
+  mimeType?: string;
+  fileName?: string;
   timestamp: Date;
   fromMe: boolean;
   raw: unknown;

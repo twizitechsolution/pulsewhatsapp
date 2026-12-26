@@ -11,6 +11,7 @@ import { conversationsRouter } from './routes/conversations';
 import { eventsRouter } from './routes/events';
 import { healthRouter } from './routes/health';
 import { ingestRouter } from './routes/ingest';
+import { mediaRouter } from './routes/media';
 import { sequencesRouter } from './routes/sequences';
 import { settingsRouter } from './routes/settings';
 import { sitesRouter } from './routes/sites';
@@ -20,7 +21,7 @@ export function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(helmet());
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     cors({
       origin: env.NODE_ENV === 'production' ? [env.WEB_BASE_URL, env.APP_BASE_URL] : true,
@@ -31,7 +32,7 @@ export function createApp() {
   // Capture raw body for HMAC webhook signature verification
   app.use(
     express.json({
-      limit: '2mb',
+      limit: '22mb',
       verify: (req: any, _res, buf) => {
         req.rawBody = buf.toString('utf8');
       },
@@ -61,6 +62,7 @@ export function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/ingest', ingestRouter);
   app.use('/api/v1/webhooks', webhooksRouter);
+  app.use('/api/v1/media', mediaRouter);
 
   // Authenticated admin dashboard routes
   app.use('/api/v1/sites', sitesRouter);

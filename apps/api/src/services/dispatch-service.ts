@@ -300,7 +300,9 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
     conv.lastInboundAt && Date.now() - conv.lastInboundAt.getTime() < 24 * 60 * 60 * 1000;
 
   let result;
-  if (account.provider === 'cloud_api' && !within24h && step.templateName && provider.sendTemplate) {
+  let loggedBody = renderedBody;
+  const usedTemplate = Boolean(account.provider === 'cloud_api' && !within24h && step.templateName && provider.sendTemplate);
+  if (usedTemplate && provider.sendTemplate) {
     const paramMap: Record<string, string> = {
       customer_name: cart.customerName || 'there',
       first_name: (cart.customerName || 'there').split(/\s+/)[0],
@@ -314,11 +316,24 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
     const bodyParams = (step.templateParams || []).map((k) => paramMap[k] ?? k);
     result = await provider.sendTemplate({
       to: cart.phone,
-      templateName: step.templateName,
+      templateName: step.templateName!,
       languageCode: step.templateLanguage || 'en',
       bodyParams,
       headerImageUrl: step.imageUrl || null,
     });
+    // Log Variant #1 (exact template mirror) instead of a random alternative variant
+    const primaryVariant = Array.isArray(step.variants) && step.variants.length > 0 ? String(step.variants[0]) : '';
+    if (primaryVariant) {
+      loggedBody = primaryVariant
+        .replace(/\{\{\s*customer_name\s*\}\}/gi, paramMap.customer_name)
+        .replace(/\{\{\s*first_name\s*\}\}/gi, paramMap.first_name)
+        .replace(/\{\{\s*site_name\s*\}\}/gi, paramMap.site_name)
+        .replace(/\{\{\s*company_name\s*\}\}/gi, paramMap.company_name)
+        .replace(/\{\{\s*product_name\s*\}\}/gi, paramMap.product_name)
+        .replace(/\{\{\s*cart_total\s*\}\}/gi, paramMap.cart_total)
+        .replace(/\{\{\s*recovery_url\s*\}\}/gi, paramMap.recovery_url)
+        .replace(/\{\{\s*discount_code\s*\}\}/gi, paramMap.discount_code);
+    }
   } else {
     result = await provider.sendText({
       to: cart.phone,
@@ -337,7 +352,7 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
     await prisma.$transaction([
       prisma.scheduledMessage.update({
         where: { id: scheduled.id },
-        data: { status: 'sent', sentAt: new Date(), renderedBody, variantIndex, lastError: null },
+        data: { status: 'sent', sentAt: new Date(), renderedBody: loggedBody, variantIndex: usedTemplate ? 0 : variantIndex, lastError: null },
       }),
       prisma.message.create({
         data: {
@@ -348,9 +363,9 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
           senderType: 'system',
           provider: account.provider,
           providerMessageId: result.providerMessageId || null,
-          body: renderedBody,
+          body: loggedBody,
           mediaUrl: step.imageUrl || null,
-          templateName: account.provider === 'cloud_api' && !within24h ? step.templateName : null,
+          templateName: usedTemplate ? step.templateName : null,
           status: 'sent',
           estimatedCost: cost,
         },
@@ -360,7 +375,7 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
         data: {
           cartId: cart.id,
           lastMessageAt: new Date(),
-          lastMessagePreview: renderedBody.slice(0, 120),
+          lastMessagePreview: loggedBody.slice(0, 120),
         },
       }),
       prisma.whatsAppAccount.update({

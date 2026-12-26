@@ -1,8 +1,10 @@
 import { prisma } from '@pulse/db';
 import { generateAIConversationReply } from '@pulse/ai';
-import { normalizePhone } from '@pulse/shared';
+import { decryptSecret, normalizePhone } from '@pulse/shared';
+import { downloadMetaMedia } from '@pulse/whatsapp';
 import type { NormalizedConnectionEvent, NormalizedInboundMessage } from '@pulse/whatsapp';
-import { logger } from '../config/env';
+import { env, logger } from '../config/env';
+import { saveMediaBuffer } from '../routes/media';
 import { getProviderForAccount } from './account-service';
 import { cancelPendingMessagesForPhone } from './cart-service';
 import { getResolvedSettings } from './settings-service';
@@ -168,6 +170,21 @@ export async function handleInboundMessage(msg: NormalizedInboundMessage) {
     });
   }
 
+  // Download incoming Meta Cloud API media (image/video/document/audio/sticker) locally
+  let resolvedMediaUrl: string | null = msg.mediaUrl || null;
+  if (msg.provider === 'cloud_api' && msg.mediaId && !resolvedMediaUrl && account.metaAccessTokenEnc) {
+    try {
+      const token = decryptSecret(account.metaAccessTokenEnc, env.ENCRYPTION_KEY);
+      const downloaded = await downloadMetaMedia(msg.mediaId, token);
+      if (downloaded) {
+        const saved = saveMediaBuffer(downloaded.buffer, msg.mimeType || downloaded.mimeType, msg.fileName);
+        resolvedMediaUrl = saved.relativeUrl;
+      }
+    } catch (err: any) {
+      logger.warn({ err: err?.message, mediaId: msg.mediaId }, 'Failed to download Meta inbound media');
+    }
+  }
+
   // Persist inbound message in shared inbox DB
   await prisma.message.create({
     data: {
@@ -179,7 +196,7 @@ export async function handleInboundMessage(msg: NormalizedInboundMessage) {
       provider: msg.provider,
       providerMessageId: msg.providerMessageId,
       body: msg.body,
-      mediaUrl: msg.mediaUrl || null,
+      mediaUrl: resolvedMediaUrl,
       status: 'delivered',
       isSandbox: site.sandboxMode,
     },

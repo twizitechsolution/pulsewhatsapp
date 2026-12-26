@@ -48,7 +48,10 @@ conversationsRouter.get('/:id', async (req, res, next) => {
       where: { id: req.params.id },
       include: {
         site: {
-          include: { accountMapping: { include: { whatsappAccount: true } } },
+          include: {
+            accountMapping: { include: { whatsappAccount: true } },
+            sequences: { include: { steps: { orderBy: { stepOrder: 'asc' } } }, take: 1 },
+          },
         },
         cart: { include: { items: true } },
         messages: {
@@ -78,10 +81,31 @@ conversationsRouter.get('/:id', async (req, res, next) => {
   }
 });
 
-// Human agent sends a reply — automatically takes over from AI so AI stays silent
+// Human agent sends a reply (text and/or media) — automatically takes over from AI so AI stays silent
 conversationsRouter.post('/:id/reply', async (req, res, next) => {
   try {
-    const parsed = replyMessageSchema.parse(req.body);
+    const rawBody = String(req.body?.body || '').trim();
+    const mediaUrl = req.body?.mediaUrl ? String(req.body.mediaUrl).trim() : null;
+    const mediaType = req.body?.mediaType ? String(req.body.mediaType).trim() : undefined;
+    const fileName = req.body?.fileName ? String(req.body.fileName).trim() : undefined;
+
+    if (!rawBody && !mediaUrl) {
+      res.status(400).json({ error: 'Message text or media attachment is required' });
+      return;
+    }
+
+    const displayBody =
+      rawBody ||
+      (mediaType === 'image'
+        ? '📷 Image'
+        : mediaType === 'video'
+          ? '🎥 Video'
+          : mediaType === 'audio'
+            ? '🎵 Audio message'
+            : fileName
+              ? `📄 ${fileName}`
+              : '📄 Document');
+
     const conv = await prisma.conversation.findUnique({
       where: { id: req.params.id },
       include: {
@@ -108,7 +132,13 @@ conversationsRouter.post('/:id/reply', async (req, res, next) => {
         return;
       }
       const provider = getProviderForAccount(account);
-      const result = await provider.sendText({ to: conv.phone, body: parsed.body });
+      const result = await provider.sendText({
+        to: conv.phone,
+        body: rawBody,
+        mediaUrl,
+        mediaType: mediaType as any,
+        fileName,
+      });
       sendStatus = result.success ? 'sent' : 'failed';
       providerMsgId = result.providerMessageId || null;
       errorMsg = result.error || null;
@@ -118,6 +148,11 @@ conversationsRouter.post('/:id/reply', async (req, res, next) => {
           : settings.estimatedCostEvolution
         : 0;
     }
+
+    // Store relative path for uploaded local media so UI works cleanly in both dev & prod
+    const storedMediaUrl = mediaUrl && mediaUrl.includes('/api/v1/media/')
+      ? `/api/v1/media/${mediaUrl.split('/api/v1/media/')[1]}`
+      : mediaUrl;
 
     const [message] = await prisma.$transaction([
       prisma.message.create({
@@ -130,7 +165,8 @@ conversationsRouter.post('/:id/reply', async (req, res, next) => {
           senderType: 'human',
           provider: account?.provider || null,
           providerMessageId: providerMsgId,
-          body: parsed.body,
+          body: displayBody,
+          mediaUrl: storedMediaUrl,
           status: sendStatus,
           error: errorMsg,
           estimatedCost: cost,
@@ -143,7 +179,91 @@ conversationsRouter.post('/:id/reply', async (req, res, next) => {
           owner: 'human',
           aiPaused: true,
           lastMessageAt: now,
-          lastMessagePreview: parsed.body.slice(0, 120),
+          lastMessagePreview: displayBody.slice(0, 120),
+          unreadCount: 0,
+        },
+      }),
+    ]);
+
+    res.status(sendStatus === 'failed' ? 502 : 201).json({ message });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Send an approved Meta Cloud API template directly from Shared Inbox (for expired 24h sessions)
+conversationsRouter.post('/:id/send-template', async (req, res, next) => {
+  try {
+    const templateName = String(req.body?.templateName || '').trim();
+    const languageCode = String(req.body?.languageCode || 'en').trim();
+    const bodyParams: string[] = Array.isArray(req.body?.bodyParams)
+      ? req.body.bodyParams.map((p: any) => String(p ?? ' '))
+      : [];
+    const previewBody = String(req.body?.previewBody || '').trim();
+
+    if (!templateName) {
+      res.status(400).json({ error: 'templateName is required' });
+      return;
+    }
+
+    const conv = await prisma.conversation.findUnique({
+      where: { id: req.params.id },
+      include: {
+        site: { include: { accountMapping: { include: { whatsappAccount: true } } } },
+      },
+    });
+    if (!conv) {
+      res.status(404).json({ error: 'Conversation not found' });
+      return;
+    }
+
+    const account = conv.site.accountMapping?.whatsappAccount;
+    if (!account || account.provider !== 'cloud_api') {
+      res.status(400).json({ error: 'Linked WhatsApp account is not Meta Cloud API' });
+      return;
+    }
+
+    const provider = getProviderForAccount(account);
+    if (!provider.sendTemplate) {
+      res.status(400).json({ error: 'Provider does not support templates' });
+      return;
+    }
+
+    const settings = await getResolvedSettings();
+    const result = await provider.sendTemplate({
+      to: conv.phone,
+      templateName,
+      languageCode,
+      bodyParams,
+    });
+
+    const loggedBody = previewBody || `[Template: ${templateName}] ${bodyParams.join(' · ')}`;
+    const now = new Date();
+    const sendStatus = result.success ? 'sent' : 'failed';
+
+    const [message] = await prisma.$transaction([
+      prisma.message.create({
+        data: {
+          siteId: conv.siteId,
+          conversationId: conv.id,
+          whatsappAccountId: account.id,
+          agentUserId: req.user!.id,
+          direction: 'outbound',
+          senderType: 'human',
+          provider: account.provider,
+          providerMessageId: result.providerMessageId || null,
+          body: loggedBody,
+          templateName,
+          status: sendStatus,
+          error: result.error || null,
+          estimatedCost: result.success ? settings.estimatedCostCloudApi : 0,
+        },
+      }),
+      prisma.conversation.update({
+        where: { id: conv.id },
+        data: {
+          lastMessageAt: now,
+          lastMessagePreview: loggedBody.slice(0, 120),
           unreadCount: 0,
         },
       }),

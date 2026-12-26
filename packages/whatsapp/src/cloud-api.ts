@@ -93,21 +93,71 @@ export class CloudApiProvider implements WhatsAppProvider {
   async sendText(input: SendTextInput): Promise<SendResult> {
     try {
       const to = toWhatsAppDigits(input.to);
-      const payload = input.mediaUrl
-        ? {
+      let payload: any;
+      if (input.mediaUrl) {
+        const kind =
+          input.mediaType && input.mediaType !== 'sticker'
+            ? input.mediaType
+            : /\.(mp4|webm|mov)(\?|$)/i.test(input.mediaUrl)
+              ? 'video'
+              : /\.(mp3|ogg|m4a|wav)(\?|$)/i.test(input.mediaUrl)
+                ? 'audio'
+                : /\.(pdf|docx?|xlsx?|csv|txt)(\?|$)/i.test(input.mediaUrl)
+                  ? 'document'
+                  : 'image';
+
+        if (kind === 'audio') {
+          payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to,
+            type: 'audio',
+            audio: { link: input.mediaUrl },
+          };
+        } else if (kind === 'document') {
+          payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to,
+            type: 'document',
+            document: {
+              link: input.mediaUrl,
+              ...(input.body ? { caption: input.body } : {}),
+              ...(input.fileName ? { filename: input.fileName } : {}),
+            },
+          };
+        } else if (kind === 'video') {
+          payload = {
+            messaging_product: 'whatsapp',
+            recipient_type: 'individual',
+            to,
+            type: 'video',
+            video: {
+              link: input.mediaUrl,
+              ...(input.body ? { caption: input.body } : {}),
+            },
+          };
+        } else {
+          payload = {
             messaging_product: 'whatsapp',
             recipient_type: 'individual',
             to,
             type: 'image',
-            image: { link: input.mediaUrl, caption: input.body },
-          }
-        : {
-            messaging_product: 'whatsapp',
-            recipient_type: 'individual',
-            to,
-            type: 'text',
-            text: { preview_url: true, body: input.body },
+            image: {
+              link: input.mediaUrl,
+              ...(input.body ? { caption: input.body } : {}),
+            },
           };
+        }
+      } else {
+        payload = {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to,
+          type: 'text',
+          text: { preview_url: true, body: input.body },
+        };
+      }
 
       const res = await this.postJson(this.messagesEndpoint, payload);
       if (!res.ok) {
@@ -239,13 +289,48 @@ export function parseMetaWebhook(payload: any): NormalizedInboundMessage[] {
       const contacts = Array.isArray(value.contacts) ? value.contacts : [];
 
       for (const msg of value.messages) {
-        const body =
+        const msgType = String(msg.type || 'text');
+        const mediaObj =
+          msgType === 'image'
+            ? msg.image
+            : msgType === 'video'
+              ? msg.video
+              : msgType === 'document'
+                ? msg.document
+                : msgType === 'audio'
+                  ? msg.audio
+                  : msgType === 'sticker'
+                    ? msg.sticker
+                    : null;
+
+        const mediaType =
+          msgType === 'image' ||
+          msgType === 'video' ||
+          msgType === 'document' ||
+          msgType === 'audio' ||
+          msgType === 'sticker'
+            ? (msgType as 'image' | 'video' | 'document' | 'audio' | 'sticker')
+            : undefined;
+
+        const fileName = mediaObj?.filename ? String(mediaObj.filename) : undefined;
+        const mimeType = mediaObj?.mime_type ? String(mediaObj.mime_type) : undefined;
+        const mediaId = mediaObj?.id ? String(mediaObj.id) : undefined;
+
+        let body =
           msg.text?.body ||
           msg.button?.text ||
           msg.interactive?.button_reply?.title ||
           msg.interactive?.list_reply?.title ||
-          msg.image?.caption ||
+          mediaObj?.caption ||
           '';
+
+        if (!body.trim() && mediaType) {
+          if (mediaType === 'image') body = '📷 Image';
+          else if (mediaType === 'video') body = '🎥 Video';
+          else if (mediaType === 'document') body = fileName ? `📄 ${fileName}` : '📄 Document';
+          else if (mediaType === 'audio') body = '🎵 Audio message';
+          else if (mediaType === 'sticker') body = 'Sticker';
+        }
 
         if (!body.trim()) continue;
 
@@ -262,6 +347,10 @@ export function parseMetaWebhook(payload: any): NormalizedInboundMessage[] {
           fromPhone: `+${fromDigits}`,
           senderName: contact?.profile?.name || undefined,
           body: body.trim(),
+          mediaId,
+          mediaType,
+          mimeType,
+          fileName,
           timestamp: Number.isNaN(ts.getTime()) ? new Date() : ts,
           fromMe: false,
           raw: msg,
@@ -271,6 +360,35 @@ export function parseMetaWebhook(payload: any): NormalizedInboundMessage[] {
   }
 
   return messages;
+}
+
+export async function downloadMetaMedia(
+  mediaId: string,
+  accessToken: string,
+  graphVersion = process.env.META_GRAPH_API_VERSION || 'v21.0'
+): Promise<{ buffer: Buffer; mimeType: string } | null> {
+  if (!mediaId || !accessToken) return null;
+  try {
+    const metaRes = await fetch(
+      `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(mediaId)}`,
+      { headers: { Authorization: `Bearer ${accessToken.trim()}` } }
+    );
+    if (!metaRes.ok) return null;
+    const metaData: any = await metaRes.json().catch(() => null);
+    if (!metaData?.url) return null;
+
+    const binRes = await fetch(metaData.url, {
+      headers: { Authorization: `Bearer ${accessToken.trim()}` },
+    });
+    if (!binRes.ok) return null;
+    const arrBuf = await binRes.arrayBuffer();
+    return {
+      buffer: Buffer.from(arrBuf),
+      mimeType: String(metaData.mime_type || binRes.headers.get('content-type') || 'application/octet-stream'),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export interface MetaStatusUpdate {

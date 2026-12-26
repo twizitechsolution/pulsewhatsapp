@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { prisma } from '@pulse/db';
 import {
   parseEvolutionWebhook,
+  parseMetaStatusUpdates,
   parseMetaWebhook,
   verifyMetaWebhookChallenge,
   verifyMetaWebhookSignature,
@@ -83,7 +84,52 @@ webhooksRouter.post('/meta', async (req, res) => {
       results.push(r);
     }
 
-    res.json({ received: true, processed: results.length, results });
+    const statuses = parseMetaStatusUpdates(req.body);
+    for (const st of statuses) {
+      const errorSummary =
+        st.status === 'failed'
+          ? `[${st.errorCode ?? 'meta'}] ${st.errorTitle || 'Delivery failed'}${st.errorDetails ? ` — ${st.errorDetails}` : ''}`
+          : null;
+
+      logger.info(
+        {
+          providerMessageId: st.providerMessageId,
+          recipientPhone: st.recipientPhone,
+          status: st.status,
+          errorCode: st.errorCode,
+          errorTitle: st.errorTitle,
+          errorDetails: st.errorDetails,
+        },
+        'Meta message status update'
+      );
+
+      if (st.status === 'delivered' || st.status === 'read' || st.status === 'failed') {
+        const existing = await prisma.message.findFirst({
+          where: { providerMessageId: st.providerMessageId },
+          select: { id: true, siteId: true },
+        });
+        if (existing) {
+          await prisma.message.update({
+            where: { id: existing.id },
+            data: { status: st.status },
+          });
+        }
+        if (st.status === 'failed') {
+          await prisma.eventLog.create({
+            data: {
+              siteId: existing?.siteId || null,
+              eventType: 'meta_delivery_failed',
+              source: 'meta_webhook',
+              phone: st.recipientPhone || null,
+              status: 'error',
+              errorMessage: errorSummary,
+            },
+          });
+        }
+      }
+    }
+
+    res.json({ received: true, processed: results.length, statuses: statuses.length, results });
   } catch (err: any) {
     logger.error({ err: err?.message }, 'Meta webhook processing failed');
     res.status(200).json({ received: true, error: err?.message });

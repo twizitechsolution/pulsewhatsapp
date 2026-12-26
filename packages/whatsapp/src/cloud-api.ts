@@ -272,3 +272,54 @@ export function parseMetaWebhook(payload: any): NormalizedInboundMessage[] {
 
   return messages;
 }
+
+export interface MetaStatusUpdate {
+  providerMessageId: string;
+  recipientPhone: string;
+  status: 'sent' | 'delivered' | 'read' | 'failed' | string;
+  timestamp: Date;
+  errorCode?: number;
+  errorTitle?: string;
+  errorDetails?: string;
+  raw: any;
+}
+
+/**
+ * Parses Meta WhatsApp Cloud API delivery/failure status updates (value.statuses[]).
+ * Meta returns HTTP 200 synchronously on send and reports async failures (e.g. 131047, 131042, 131026) here.
+ */
+export function parseMetaStatusUpdates(payload: any): MetaStatusUpdate[] {
+  const updates: MetaStatusUpdate[] = [];
+  if (!payload || payload.object !== 'whatsapp_business_account') return updates;
+
+  const entries = Array.isArray(payload.entry) ? payload.entry : [];
+  for (const entry of entries) {
+    const changes = Array.isArray(entry.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const value = change?.value;
+      if (!value || !Array.isArray(value.statuses)) continue;
+
+      for (const st of value.statuses) {
+        const providerMessageId = String(st?.id || '');
+        if (!providerMessageId) continue;
+
+        const err = Array.isArray(st?.errors) && st.errors.length > 0 ? st.errors[0] : null;
+        const recipientDigits = String(st?.recipient_id || '').replace(/\D/g, '');
+        const ts = st?.timestamp ? new Date(Number(st.timestamp) * 1000) : new Date();
+
+        updates.push({
+          providerMessageId,
+          recipientPhone: recipientDigits ? `+${recipientDigits}` : '',
+          status: String(st?.status || ''),
+          timestamp: Number.isNaN(ts.getTime()) ? new Date() : ts,
+          errorCode: err?.code !== undefined ? Number(err.code) : undefined,
+          errorTitle: err?.title || err?.message || undefined,
+          errorDetails: err?.error_data?.details || undefined,
+          raw: st,
+        });
+      }
+    }
+  }
+
+  return updates;
+}

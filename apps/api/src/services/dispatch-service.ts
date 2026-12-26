@@ -304,6 +304,8 @@ export async function dispatchScheduledMessage(scheduledMessageId: string): Prom
     const paramMap: Record<string, string> = {
       customer_name: cart.customerName || 'there',
       first_name: (cart.customerName || 'there').split(/\s+/)[0],
+      site_name: site.name || '',
+      company_name: site.name || '',
       product_name: firstProduct,
       cart_total: `${cart.currency} ${cart.cartTotal}`,
       recovery_url: cart.recoveryUrl || '',

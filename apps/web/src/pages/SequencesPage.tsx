@@ -82,7 +82,12 @@ export function SequencesPage() {
           freeDelivery: Boolean(s.freeDelivery),
           templateName: s.templateName || null,
           templateLanguage: s.templateLanguage || 'en',
-          templateParams: s.templateParams || ['customer_name', 'product_name', 'recovery_url'],
+          templateParams: Array.isArray(s.templateParams)
+            ? s.templateParams.map((p: string) => String(p).trim()).filter(Boolean)
+            : String(s.templateParams || '')
+                .split(',')
+                .map((p) => p.trim())
+                .filter(Boolean),
           isActive: Boolean(s.isActive),
         })),
       };
@@ -155,9 +160,23 @@ export function SequencesPage() {
                 <div><label className="label">Discount (%)</label><input type="number" className="input text-xs" min={0} max={100} value={step.discountPercent ?? ''} onChange={(e) => updateStep(idx, { discountPercent: e.target.value })} /></div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div><label className="label">Meta Template Name</label><input className="input text-xs font-mono" placeholder="abandoned_cart_reminder_1" value={step.templateName || ''} onChange={(e) => updateStep(idx, { templateName: e.target.value })} /></div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div><label className="label">Meta Template Name</label><input className="input text-xs font-mono" placeholder="order_reminder" value={step.templateName || ''} onChange={(e) => updateStep(idx, { templateName: e.target.value })} /></div>
+                <div><label className="label">Template Language</label><input className="input text-xs font-mono" placeholder="en" value={step.templateLanguage || 'en'} onChange={(e) => updateStep(idx, { templateLanguage: e.target.value })} /></div>
                 <div><label className="label">Header Image URL (optional)</label><input className="input text-xs" placeholder="https://..." value={step.imageUrl || ''} onChange={(e) => updateStep(idx, { imageUrl: e.target.value })} /></div>
+              </div>
+
+              <div>
+                <label className="label">Template Variables (comma-separated, matches {'{{1}}'}, {'{{2}}'}, {'{{3}}'})</label>
+                <input
+                  className="input text-xs font-mono"
+                  placeholder="customer_name, site_name, product_name"
+                  value={Array.isArray(step.templateParams) ? step.templateParams.join(', ') : (step.templateParams || '')}
+                  onChange={(e) => updateStep(idx, { templateParams: e.target.value })}
+                />
+                <p className="mt-1 text-[11px] text-[var(--pw-text-muted)]">
+                  Available: <code>customer_name</code>, <code>first_name</code>, <code>site_name</code>, <code>product_name</code>, <code>cart_total</code>, <code>recovery_url</code>, <code>discount_code</code>
+                </p>
               </div>
 
               <div className="space-y-2">

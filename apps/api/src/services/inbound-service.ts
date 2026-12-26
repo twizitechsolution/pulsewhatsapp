@@ -307,6 +307,65 @@ export async function handleInboundMessage(msg: NormalizedInboundMessage) {
     return { handled: true, action: 'stored_for_human' };
   }
 
+  // Automatic professional handling for customer screenshots / images / PDFs:
+  // Never let the LLM reply "I cannot view images" — acknowledge politely & hand off to a human agent.
+  if (
+    (msg.mediaType === 'image' || msg.mediaType === 'document' || resolvedMediaUrl) &&
+    msg.mediaType !== 'audio' &&
+    msg.mediaType !== 'video' &&
+    msg.mediaType !== 'sticker'
+  ) {
+    const proofReply =
+      'Thank you! Humne aapka screenshot/file receive kar liya hai. Hum isko check kar rahe hain aur hamari team aapko jaldi reply karegi. Agar abhi tak apna User ID / registered mobile number nahi bheja hai, toh kripya share kar dijiye. 😊';
+
+    await prisma.conversation.update({
+      where: { id: conv.id },
+      data: { owner: 'human', aiPaused: true },
+    });
+
+    await cancelPendingMessagesForPhone(site.id, phone, 'Customer sent image/document proof for human review');
+
+    await prisma.handoff.create({
+      data: {
+        siteId: site.id,
+        conversationId: conv.id,
+        phone,
+        reason: `Customer sent ${msg.mediaType === 'document' ? 'PDF/document' : 'screenshot/image'} — needs team review`,
+        triggerType: 'media_proof',
+        status: 'open',
+      },
+    });
+
+    await prisma.alert.create({
+      data: {
+        siteId: site.id,
+        whatsappAccountId: account.id,
+        severity: 'warning',
+        type: 'handoff_requested',
+        title: `Proof / Screenshot received on ${site.name}`,
+        message: `${conv.customerName || phone} sent a ${msg.mediaType || 'file'}. Check Shared Inbox.`,
+      },
+    });
+
+    if (settings.teamAlertPhone && !site.sandboxMode) {
+      const provider = getProviderForAccount(account);
+      await provider
+        .sendText({
+          to: settings.teamAlertPhone,
+          body: `[Pulse Alert - ${site.name}] ${conv.customerName || phone} sent a screenshot/document for review. Check Shared Inbox.`,
+        })
+        .catch((err) => logger.warn({ err: err?.message }, 'Failed to send team alert WhatsApp message'));
+    }
+
+    await sendOutboundDirect(site, account, conv.id, phone, proofReply, 'ai', settings);
+
+    return {
+      handled: true,
+      action: 'media_handoff',
+      replyText: proofReply,
+    };
+  }
+
   // Log every AI request & reply for review and quality tuning
   await prisma.aiLog.create({
     data: {
